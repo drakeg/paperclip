@@ -12,7 +12,7 @@ def probe(name):
     if not path:
         return {'tool': name, 'status': 'missing'}
     try:
-        result = subprocess.run([path, '--version'], capture_output=True, timeout=10, check=False)
+        result = subprocess.run([path, '-version' if name in ('ffmpeg', 'ffprobe') else '--version'], capture_output=True, timeout=10, check=False)
         return {'tool': name, 'status': 'ready' if result.returncode == 0 else 'failed'}
     except (OSError, subprocess.TimeoutExpired):
         return {'tool': name, 'status': 'failed'}
