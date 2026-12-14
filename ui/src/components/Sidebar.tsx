@@ -4,6 +4,8 @@ import { useCoordinatorWorkspaceEnabled } from "@/hooks/useCoordinatorWorkspaceE
 import {
   Inbox,
   ListChecks,
+  Mail,
+  Mails,
   CircleCheck,
   Target,
   LayoutDashboard,
@@ -207,7 +209,8 @@ function ClassicSidebar({ children }: { children?: ReactNode }) {
               {agentChatEnabled && !chatRail ? chatItem : null}
             </>
           )}
-          <SidebarNavItem to="/approvals/pending" label="Pending Approvals" icon={ListChecks} />
+          <SidebarNavItem to="/mailbox" label="My Mailbox" icon={Mail} />
+          <SidebarNavItem to="/mailboxes" label="Mailboxes" icon={Mails} />
           {showDecisions ? (
             <SidebarNavItem
               to="/decisions"
