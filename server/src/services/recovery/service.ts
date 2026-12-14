@@ -4029,6 +4029,29 @@ export function recoveryService(
     terminalReason: string;
     legacyEpisode?: LegacyDispositionEpisode;
   }) {
+    // Opt-in internal escalation: preserve human gates and budget stops.
+    // A manager receives ownership of an exhausted ordinary recovery, not a
+    // new retry for the same worker. The reporting chain bounds escalation.
+    if (process.env.PAPERCLIP_MANAGER_RECOVERY === "true" &&
+        input.terminalReason === "unchanged_source_state_exhausted" &&
+        input.issue.assigneeAgentId) {
+      const owner = await getAgent(input.issue.assigneeAgentId);
+      const manager = owner?.reportsTo ? await getAgent(owner.reportsTo) : null;
+      if (manager && manager.id !== owner?.id &&
+          manager.companyId === input.issue.companyId &&
+          await isAgentInvokable(manager) &&
+          !(await isInvocationBudgetBlocked(input.issue, manager.id))) {
+        const updated = await issuesSvc.update(input.issue.id, {
+          status: "todo", assigneeAgentId: manager.id,
+        });
+        if (updated && updated.assigneeAgentId === manager.id) {
+          await resolveDispositionRepairActionAsCovered(input.issue, "manager_reassigned");
+          await issuesSvc.addComment(input.issue.id,
+            "Ordinary recovery attempts exhausted. Assigned to the responsible manager for internal repair or delegation; preserve all approval and QA requirements.", {}, { authorType: "system" });
+          return updated;
+        }
+      }
+    }
     const action = await ensureDispositionRepairAction({
       issue: input.issue,
       latestRun: input.latestRun,
