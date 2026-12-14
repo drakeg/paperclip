@@ -3259,6 +3259,7 @@ function IssueDetailActivityTab({
       />
       {linkedApprovals && linkedApprovals.length > 0 && (
         <div className="mb-3 space-y-3">
+          <h3 className="text-sm font-semibold">Ticket approvals</h3>
           {linkedApprovals.map((approval) => (
             <ApprovalCard
               key={approval.id}
