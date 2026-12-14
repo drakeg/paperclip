@@ -103,7 +103,7 @@ export function Sidebar() {
   // Tasks and Inbox directly beneath it (this shell has no Chat row), and
   // Dashboard moves down into Work.
   const { enabled: responsibilitiesHome } = useResponsibilitiesEnabled();
-  const tasksItem = <SidebarNavItem to="/issues" label="Tasks" icon={CircleDot} />;
+  const tasksItem = <SidebarNavItem to="/issues" label="Tickets" icon={CircleDot} />;
   // The classic dashboard. With Responsibilities as home that page takes the "Dashboard" name and this row is not shown.
   const dashboardItem = <SidebarNavItem to="/dashboard" label="Dashboard" icon={LayoutDashboard} liveCount={liveRunCount} />;
 
@@ -132,7 +132,7 @@ export function Sidebar() {
             className="flex items-center gap-2.5 mx-2 rounded-lg px-2 py-1.5 pointer-coarse:py-1 text-(length:--text-compact) font-medium text-foreground/80 hover:bg-accent/50 hover:text-foreground transition-colors"
           >
             <SquarePen className="h-4 w-4 shrink-0" />
-            <span className="truncate">New Task</span>
+            <span className="truncate">New Ticket</span>
           </button>
           <SidebarNavItem to="/search" label="Search" icon={Search} />
           {responsibilitiesHome ? (
@@ -143,13 +143,14 @@ export function Sidebar() {
           ) : dashboardItem}
           <SidebarNavItem
             to="/inbox"
-            label="Inbox"
+            label="Notifications"
             icon={Inbox}
             badge={inboxBadge.inbox}
             badgeLabel="unread"
             badgeTone={inboxBadge.failedRuns > 0 ? "danger" : "default"}
             alert={inboxBadge.failedRuns > 0}
           />
+          <SidebarNavItem to="/approvals/pending" label="Pending Approvals" icon={ListChecks} />
           {showDecisions ? (
             <SidebarNavItem
               to="/decisions"

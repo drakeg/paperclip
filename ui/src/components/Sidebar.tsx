@@ -132,7 +132,7 @@ function ClassicSidebar({ children }: { children?: ReactNode }) {
   const tasksItem = combinedInboxTasks ? (
     <SidebarNavItem
       to="/issues"
-      label="Tasks"
+      label="Tickets"
       icon={CircleCheck}
       badge={inboxBadge.inbox}
       badgeLabel="unread"
@@ -141,12 +141,12 @@ function ClassicSidebar({ children }: { children?: ReactNode }) {
       linkHandlers={tasksPrefetchHandlers}
     />
   ) : (
-    <SidebarNavItem to="/issues" label="Tasks" icon={CircleCheck} />
+    <SidebarNavItem to="/issues" label="Tickets" icon={CircleCheck} />
   );
   const inboxItem = !combinedInboxTasks ? (
     <SidebarNavItem
       to="/inbox"
-      label="Inbox"
+      label="Notifications"
       icon={Inbox}
       badge={inboxBadge.inbox}
       badgeLabel="unread"
@@ -190,7 +190,7 @@ function ClassicSidebar({ children }: { children?: ReactNode }) {
             className="flex items-center gap-2.5 mx-2 rounded-lg px-2 py-1.5 pointer-coarse:py-1 text-(length:--text-compact) font-medium text-foreground/80 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
           >
             <SquarePen className="h-4 w-4 shrink-0" />
-            <span className="truncate">New Task</span>
+            <span className="truncate">New Ticket</span>
           </button>
           <SidebarNavItem to="/search" label="Search" icon={Search} />
           {responsibilitiesHome ? (
@@ -207,6 +207,7 @@ function ClassicSidebar({ children }: { children?: ReactNode }) {
               {agentChatEnabled && !chatRail ? chatItem : null}
             </>
           )}
+          <SidebarNavItem to="/approvals/pending" label="Pending Approvals" icon={ListChecks} />
           {showDecisions ? (
             <SidebarNavItem
               to="/decisions"
