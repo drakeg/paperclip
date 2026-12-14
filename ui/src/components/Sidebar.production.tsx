@@ -2,6 +2,8 @@ import { isWaitingToStart } from "../lib/agent-queue-wait";
 import {
   Inbox,
   ListChecks,
+  Mail,
+  Mails,
   CircleDot,
   Target,
   LayoutDashboard,
@@ -150,7 +152,8 @@ export function Sidebar() {
             badgeTone={inboxBadge.failedRuns > 0 ? "danger" : "default"}
             alert={inboxBadge.failedRuns > 0}
           />
-          <SidebarNavItem to="/approvals/pending" label="Pending Approvals" icon={ListChecks} />
+          <SidebarNavItem to="/mailbox" label="My Mailbox" icon={Mail} />
+          <SidebarNavItem to="/mailboxes" label="Mailboxes" icon={Mails} />
           {showDecisions ? (
             <SidebarNavItem
               to="/decisions"
