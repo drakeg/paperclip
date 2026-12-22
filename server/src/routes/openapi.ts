@@ -3870,6 +3870,39 @@ registry.registerPath({
   responses: { 200: r.ok(), 401: r.unauthorized },
 });
 
+const mailboxListQuery = z.object({
+  box: z.enum(["inbox", "sent", "history"]).optional(),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
+  offset: z.coerce.number().int().min(0).max(10_000).optional(),
+});
+
+registry.registerPath({
+  method: "get",
+  path: "/api/agents/me/mailbox",
+  tags: ["agents"],
+  summary: "List requests sent to, sent by, or answered by the current agent",
+  request: { query: mailboxListQuery },
+  responses: { 200: r.ok(), 401: r.unauthorized },
+});
+
+registry.registerPath({
+  method: "get",
+  path: "/api/companies/{companyId}/mailboxes",
+  tags: ["inbox"],
+  summary: "Count open requests and tasks per mailbox",
+  request: { params: z.object({ companyId: z.string() }) },
+  responses: { 200: r.ok(), 401: r.unauthorized, 403: r.forbidden },
+});
+
+registry.registerPath({
+  method: "get",
+  path: "/api/companies/{companyId}/mailboxes/{owner}",
+  tags: ["inbox"],
+  summary: "List one mailbox: `me`, `unaddressed`, or an agent id",
+  request: { params: z.object({ companyId: z.string(), owner: z.string() }), query: mailboxListQuery },
+  responses: { 200: r.ok(), 401: r.unauthorized, 403: r.forbidden, 404: r.notFound },
+});
+
 registry.registerPath({
   method: "get",
   path: "/api/agents/me/inbox-lite",

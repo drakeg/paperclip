@@ -131,6 +131,7 @@ export const DEFAULT_SANDBOX_CALLBACK_BRIDGE_ROUTE_ALLOWLIST: readonly SandboxCa
   { method: "GET", path: /^\/api\/agents\/me$/ },
   { method: "POST", path: /^\/api\/companies\/[^/]+\/agent-commentary$/ },
   { method: "GET", path: /^\/api\/agents\/me\/inbox-lite$/ },
+  { method: "GET", path: /^\/api\/agents\/me\/mailbox$/ },
   { method: "GET", path: /^\/api\/agents\/me\/inbox\/mine$/ },
   { method: "GET", path: /^\/api\/agents\/[^/]+$/ },
   { method: "GET", path: /^\/api\/agents\/[^/]+\/skills$/ },

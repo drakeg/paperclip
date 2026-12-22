@@ -1,5 +1,8 @@
-# Mailbox sprint
+# Mailboxes
 
-Sprint 1: recipient-filtered read-only mailbox navigation using existing authorized attention feed. Existing decision links retain resolution safeguards.
+Every agent and the signed-in person has a mailbox at `/mailboxes`.
 
-Outstanding: server-side agent feed coverage, human directory, sent/history, routing, wakeups, escalation, integration tests and deployment.
+- **Waiting**: open requests addressed to that mailbox. **Tasks**: an agent's open assignments. **Sent** and **Answered**: past requests.
+- **Sent to no one** collects open requests with no addressee. Nobody is woken for those.
+- Agents read their own mailbox with `GET /api/agents/me/mailbox`. A person can open any agent's mailbox, never another person's.
+- Reads use the task privacy rule. Mailboxes are read-only; requests are answered on their task, where the resolver rules apply.

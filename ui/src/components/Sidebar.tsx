@@ -4,7 +4,6 @@ import { useCoordinatorWorkspaceEnabled } from "@/hooks/useCoordinatorWorkspaceE
 import {
   Inbox,
   ListChecks,
-  Mail,
   Mails,
   CircleCheck,
   Target,
@@ -209,7 +208,6 @@ function ClassicSidebar({ children }: { children?: ReactNode }) {
               {agentChatEnabled && !chatRail ? chatItem : null}
             </>
           )}
-          <SidebarNavItem to="/mailbox" label="My Mailbox" icon={Mail} />
           <SidebarNavItem to="/mailboxes" label="Mailboxes" icon={Mails} />
           {showDecisions ? (
             <SidebarNavItem

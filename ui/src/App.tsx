@@ -405,8 +405,9 @@ function boardRoutes(streamlinedUiEnabled: boolean, combinedInboxTasksEnabled: b
       <Route path="goals/:goalId" element={<GoalDetail />} />
       <Route path="artifacts" element={<Artifacts />} />
       <Route path="approvals" element={<Navigate to="/approvals/pending" replace />} />
-      <Route path="mailbox" element={<Mailboxes />} />
+      <Route path="mailbox" element={<Navigate to="/mailboxes" replace />} />
       <Route path="mailboxes" element={<Mailboxes />} />
+      <Route path="mailboxes/:owner" element={<Mailboxes />} />
       <Route path="approvals/pending" element={<Approvals />} />
       <Route path="approvals/all" element={<Approvals />} />
       <Route path="approvals/:approvalId" element={<ApprovalDetail />} />

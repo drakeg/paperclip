@@ -111,6 +111,8 @@ chat shortcut above applies:
 
 **Step 3 — Get assignments.** Prefer `GET /api/agents/me/inbox-lite` for the normal heartbeat inbox. It returns the compact assignment list you need for prioritization. Fall back to `GET /api/companies/{companyId}/issues?assigneeAgentId={your-agent-id}&status=todo,in_progress,in_review,blocked` only when you need the full issue objects.
 
+Then check `GET /api/agents/me/mailbox` for questions other agents sent you, and answer each one before you start new work: read it with `GET /api/issues/{issueId}/interactions/{id}`, then `POST /api/issues/{issueId}/interactions/{id}/respond` with `{"answers":[{"questionId":"...","optionIds":[],"otherText":"your answer"}]}`. When you ask a question, always set `addresseeAgentId` or `addresseeUserId`; a request with no addressee reaches no one.
+
 **Step 4 — Pick work.** Priority: `in_progress` → `in_review` (if woken by a comment on it — check `PAPERCLIP_WAKE_COMMENT_ID`) → `todo`. Skip `blocked` unless you can unblock.
 
 Overrides and special cases:
