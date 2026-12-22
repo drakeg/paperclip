@@ -80,7 +80,7 @@ describeDb("mailboxes", () => {
     const { status, body } = await greg().get(`/api/companies/${companyId}/mailboxes`);
     expect(status, JSON.stringify(body)).toBe(200);
     expect(body).toEqual({
-      me: { requests: 1 },
+      me: { requests: 2 },
       unaddressed: { requests: 1 },
       agents: [{ agentId: bob, requests: 0, tasks: 0 }, { agentId: priya, requests: 1, tasks: 1 }],
     });
@@ -92,7 +92,7 @@ describeDb("mailboxes", () => {
     expect(await box(priya, "inbox")).toEqual(["Is it ready?"]);
     expect(await box(priya, "history")).toEqual(["Old one"]);
     expect(await box("unaddressed", "inbox")).toEqual(["Anyone there?"]);
-    expect(await box("me", "inbox")).toEqual(["Can Greg decide?"]);
+    expect(await box("me", "inbox")).toEqual(["Anyone there?", "Can Greg decide?"]);
     expect(await box(bob, "sent")).toContain("Is it ready?");
     expect(await box(bob, "sent")).not.toContain("On a hidden task");
   });
