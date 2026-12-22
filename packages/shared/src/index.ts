@@ -3258,3 +3258,4 @@ export * from "./oauth-code-input.js";
 export * from "./types/records.js";
 export * from "./validators/records.js";
 export * from "./records-schema.js";
+export { MAILBOX_BOXES, UNADDRESSED_MAILBOX, type MailboxBox, type MailboxItem, type MailboxPage, type MailboxSummary } from "./types/mailbox.js";
