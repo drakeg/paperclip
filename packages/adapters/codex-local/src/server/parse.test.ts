@@ -316,6 +316,16 @@ describe("isCodexTransientUpstreamError", () => {
     );
   });
 
+  it.each([
+    ["5:25 AM", "2026-12-22T11:25:10.000Z", "2026-12-22T11:26:10.000Z"],
+    ["5:25 AM (America/Chicago)", "2026-12-22T11:30:00.000Z", "2026-12-22T11:31:00.000Z"],
+    ["11:58 PM", "2026-12-22T06:03:00.000Z", "2026-12-22T06:04:00.000Z"],
+  ])("retries a reset clock of %s that just passed within a minute, not a day later", (clock, now, expected) => {
+    vi.stubEnv("TZ", "America/Chicago");
+    const errorMessage = `You've hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro) or try again at ${clock}.`;
+    expect(extractCodexRetryNotBefore({ errorMessage }, new Date(now))?.toISOString()).toBe(expected);
+  });
+
   it("parses an explicit timezone hint on the subscription wording", () => {
     const errorMessage = "You've hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/codex/settings/usage to purchase more credits or try again at 11:31 PM (America/Chicago).";
     const now = new Date("2026-04-23T03:29:02.000Z");

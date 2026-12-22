@@ -97,6 +97,9 @@ export type OwnerProofReason =
   /** The owner's server boot stopped cleanly, or a newer boot fenced it after its lease expired. */
   | "controller_stopped"
   | "controller_fenced"
+  /** The server that was the main process of the owner's container is gone, so its PID namespace ended
+   * with every process in it (`proveRunProcessGone`). */
+  | "pid_namespace_ended"
   /** This process owns the record and is not executing its run. Only a
    * caller that knows this process's executions may conclude it
    * (`settleOwnableKind` with `currentProcessIdle`); the prover never does. */

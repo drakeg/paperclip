@@ -12,6 +12,7 @@ import {
   agentWakeupRequests,
   companies,
   completionContracts,
+  controllerInstances,
   createDb,
   heartbeatRunEvents,
   heartbeatRuns,
@@ -30,6 +31,7 @@ const mockTelemetryClient = vi.hoisted(() => ({ track: vi.fn() }));
 vi.mock("../telemetry.ts", () => ({ getTelemetryClient: () => mockTelemetryClient }));
 
 import { heartbeatService } from "../services/heartbeat.ts";
+import { registerControllerInstanceDb, resetControllerInstanceLeaseForTests } from "../services/controller-instance-lease.js";
 import { DELIVERY_QUEUES } from "../services/delivery-work-notifications.js";
 import {
   ISSUE_TERMINAL_MIN_RUN_AGE_MS,
@@ -62,6 +64,8 @@ describeEmbeddedPostgres("recovery sweepStaleIssueLocks", () => {
 
   afterEach(async () => {
     mockTelemetryClient.track.mockClear();
+    resetControllerInstanceLeaseForTests();
+    await db.delete(controllerInstances);
     await db.delete(nativeRunFinalizations);
     await db.delete(nativeRunResults);
     await db.delete(issueComments);
@@ -1289,6 +1293,29 @@ describeEmbeddedPostgres("recovery sweepStaleIssueLocks", () => {
       .from(heartbeatRuns).where(eq(heartbeatRuns.id, runningRunId));
     expect(run).toMatchObject({ status: "running", errorCode: "process_detached" });
     expect(run.error).toMatch(/cannot prove child pid .* stopped .*stop the run/);
+  });
+
+  it("closes a run and frees its task when the container that ran it was replaced", async () => {
+    const { companyId, agentId, runningRunId } = await seed();
+    const bootId = randomUUID();
+    const longAgo = new Date(Date.now() - 10 * 60_000);
+    await db.insert(controllerInstances).values({ bootId, processSpace: "replaced-container", pid: 7,
+      leaseExpiresAt: longAgo, stoppedAt: longAgo });
+    registerControllerInstanceDb(db);
+    await db.update(heartbeatRuns).set({ processPid: process.pid, processHostHash: "replaced-container",
+      controllerBootId: bootId, controllerLeaseExpiresAt: longAgo, executionStage: "dispatching",
+      controllerProcess: { bootId, pid: 7, hostHash: "replaced-container", processStartedAt: null, ownsPidNamespace: true },
+      updatedAt: longAgo }).where(eq(heartbeatRuns.id, runningRunId));
+    const issueId = randomUUID();
+    await db.insert(issues).values({ id: issueId, companyId, title: "Ghost run", status: "in_progress",
+      priority: "high", assigneeAgentId: agentId, checkoutRunId: runningRunId, executionRunId: runningRunId,
+      executionLockedAt: longAgo });
+    await heartbeatService(db).reapOrphanedRuns({ staleThresholdMs: 5 * 60_000 });
+    const [run] = await db.select({ status: heartbeatRuns.status, errorCode: heartbeatRuns.errorCode })
+      .from(heartbeatRuns).where(eq(heartbeatRuns.id, runningRunId));
+    expect(run).toEqual({ status: "failed", errorCode: "process_lost" });
+    const [lock] = await db.select({ executionRunId: issues.executionRunId }).from(issues).where(eq(issues.id, issueId));
+    expect(lock.executionRunId).not.toBe(runningRunId);
   });
 
   it("still clears the lock when the audit write fails after terminalization", async () => {
