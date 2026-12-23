@@ -258,6 +258,10 @@
   --scrollbar-size: 8px;
   --scrollbar-radius: 999px;
   --gallery-scrollbar-inset: 4px;
+  /* Memory page: checked together for colour-blind readers. */
+  --memory-agent: #257de0;
+  --memory-project: #f47230;
+  --memory-document: #00b894;
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
@@ -718,6 +722,9 @@
   --ring: oklch(0.556 0 0);
   --scrollbar-thumb: oklch(0.4 0 0);
   --scrollbar-thumb-hover: oklch(0.5 0 0);
+  --memory-agent: #338ced;
+  --memory-project: #e76624;
+  --memory-document: #00a888;
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);

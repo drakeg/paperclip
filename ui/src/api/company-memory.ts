@@ -1,10 +1,11 @@
-import type { CompanyMemoryOverview, CompanyMemoryPage } from "@paperclipai/shared";
+import type { CompanyMemoryInsights, CompanyMemoryOverview, CompanyMemoryPage } from "@paperclipai/shared";
 import { api } from "./client";
 
 const base = (companyId: string) => `/companies/${companyId}/memory`;
 
 export const companyMemoryApi = {
   overview: (companyId: string) => api.get<CompanyMemoryOverview>(base(companyId)),
+  insights: (companyId: string) => api.get<CompanyMemoryInsights>(`${base(companyId)}/insights`),
   list: (companyId: string, space: string, offset = 0) =>
     api.get<CompanyMemoryPage>(`${base(companyId)}/items?space=${encodeURIComponent(space)}&offset=${offset}`),
   search: (companyId: string, q: string, space?: string) =>

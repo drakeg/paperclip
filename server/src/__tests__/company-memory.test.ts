@@ -49,7 +49,8 @@ describeDb("company memory", () => {
           { bank_id: "other-company", fact_count: 9 }, { bank_id: `mem-agent-${randomUUID()}`, fact_count: 9 }] });
         if (url === "/v1/default/knowledge-banks") return send({ banks: [{ bank_id: "mem-knowledge-video-production", document_count: 2 }, { bank_id: "other-knowledge-x", document_count: 1 }] });
         if (url.includes("/memories/recall")) return send({ results: [{ id: factId, text: `Fact from ${url.split("/")[4]} | Involving: Bob` }] });
-        if (url.includes("/memories/list")) return send({ items: [{ id: factId, text: "Ship on Fridays | Involving: Bob", date: "2026-12-01T00:00:00Z" }], total: 1 });
+        if (url.includes("/memories/list")) return send({ items: [{ id: factId, text: "Ship on Fridays | When: 2026-12-01 | Involving: Bob", entities: "FilmCraft, user, Friday release", date: "2026-12-01T00:00:00Z" }], total: 1 });
+        if (url.endsWith("/documents")) return send({ documents: [{ document_id: "d1", filename: "README.md" }] });
         if (url.endsWith("/search")) return send({ results: [{ document_id: "d", index: 1, filename: "README.md", text: "How to render" }] });
         return send({});
       });
@@ -91,6 +92,16 @@ describeDb("company memory", () => {
     expect(calls.some(({ url }) => url.includes(priya))).toBe(false);
     expect(found.body.items.map((item: any) => item.spaceName)).toEqual(["Whole company", "Bob", "Video production"]);
     expect(found.body.items[0].text).toBe("Fact from mem-company");
+  });
+
+  it("maps topics, documents and activity without another agent's memory", async () => {
+    const { body } = await app(person).get(`${base}/insights`).expect(200);
+    expect(body.recent[0]).toMatchObject({ text: "Ship on Fridays", kind: "memory" });
+    expect(body.topics).toEqual([{ name: "FilmCraft", count: 3, spaces: 3 }, { name: "Friday release", count: 3, spaces: 3 }]);
+    expect(body.map.nodes.map((node: any) => node.kind)).toEqual(["company", "agent", "agent", "knowledge", "document", "topic", "topic"]);
+    expect(body.map.edges).toHaveLength(7);
+    const own = await app(asBob).get(`${base}/insights`).expect(200);
+    expect(JSON.stringify(own.body)).not.toContain(priya);
   });
 
   it("refuses people and agents of another company", async () => {

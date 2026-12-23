@@ -1,16 +1,19 @@
-import { MemoryOverview } from "./MemoryOverview";
 import { useEffect, useState, type FormEvent } from "react";
+import { ExternalLink } from "lucide-react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { CompanyMemoryItem, CompanyMemorySpace, CompanyMemorySpaceKind } from "@paperclipai/shared";
 import { useSearchParams } from "@/lib/router";
 import { companyMemoryApi } from "../api/company-memory";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
+import { Tabs, TabsList, TabsTrigger } from "../components/ui/tabs";
 import { Textarea } from "../components/ui/textarea";
 import { useBreadcrumbs } from "../context/BreadcrumbContext";
 import { useCompany } from "../context/CompanyContext";
 import { timeAgo } from "../lib/timeAgo";
 import { cn } from "../lib/utils";
+import { MemoryMap } from "./MemoryMap";
+import { MemoryOverview } from "./MemoryOverview";
 
 const GROUPS: { kind: CompanyMemorySpaceKind; label: string }[] = [
   { kind: "company", label: "Company" },
@@ -18,6 +21,15 @@ const GROUPS: { kind: CompanyMemorySpaceKind; label: string }[] = [
   { kind: "project", label: "Projects" },
   { kind: "knowledge", label: "Documents" },
 ];
+
+type MemoryView = "overview" | "map" | "browse";
+
+/** A search or a chosen space always opens the list, so old links keep working. */
+export function memoryView(params: URLSearchParams): MemoryView {
+  if (params.get("q") || params.get("space")) return "browse";
+  const view = params.get("view");
+  return view === "map" || view === "browse" ? view : "overview";
+}
 
 export function groupSpaces(spaces: readonly CompanyMemorySpace[]) {
   return GROUPS.map((group) => ({ ...group, spaces: spaces.filter((space) => space.kind === group.kind) }))
@@ -59,6 +71,7 @@ export function Memory() {
   const [params, setParams] = useSearchParams();
   const spaceId = params.get("space") ?? "company";
   const query = params.get("q") ?? "";
+  const view = memoryView(params);
   const [draftQuery, setDraftQuery] = useState(query);
   useEffect(() => { setDraftQuery(query); }, [query]);
   const [text, setText] = useState("");
@@ -77,9 +90,10 @@ export function Memory() {
       const loaded = pages.reduce((total, page) => total + page.items.length, 0);
       return last.items.length > 0 && loaded < last.total ? loaded : undefined;
     },
-    enabled: ready && !!space && !query,
+    enabled: ready && !!space && !query && view === "browse",
   });
   const search = useQuery({ queryKey: ["company-memory", companyId, "search", query], queryFn: () => companyMemoryApi.search(companyId!, query), enabled: ready && !!query });
+  const insights = useQuery({ queryKey: ["company-memory", companyId, "insights"], queryFn: () => companyMemoryApi.insights(companyId!), enabled: ready && view !== "browse", staleTime: 60_000 });
   const save = useMutation({
     mutationFn: () => companyMemoryApi.save(companyId!, space!.id, text.trim()),
     onSuccess: () => { setText(""); void refresh(); },
@@ -89,8 +103,10 @@ export function Memory() {
   const submitSearch = (event: FormEvent) => {
     event.preventDefault();
     const next = draftQuery.trim();
-    setParams(next ? { q: next } : { space: spaceId });
+    setParams(next ? { q: next } : view === "browse" ? { space: spaceId } : { view });
   };
+
+  const openSpace = (id: string) => { save.reset(); setParams({ space: id }); };
 
   if (overview.isPending) return <p className="text-sm text-muted-foreground">Loading…</p>;
   if (overview.isError || !overview.data.available) return (
@@ -106,15 +122,34 @@ export function Memory() {
   const items = query ? search.data?.items ?? [] : list.data?.pages.flatMap((page) => page.items) ?? [];
   return (
     <div className="flex flex-col gap-6">
-      <MemoryOverview spaces={spaces} onSelect={(id) => { save.reset(); setParams({ space: id }); }} />
-      <div className="flex flex-col gap-6 md:flex-row">
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold">Memory</h1>
+          <p className="text-sm text-muted-foreground">What the team has learned, and the documents agents can search.</p>
+        </div>
+        {overview.data.consoleUrl && <Button asChild variant="outline" size="sm"><a href={overview.data.consoleUrl} target="_blank" rel="noopener noreferrer">Open Hindsight <ExternalLink aria-hidden="true" /></a></Button>}
+      </header>
+      <form onSubmit={submitSearch} role="search" className="flex gap-2">
+        <Input value={draftQuery} onChange={(event) => setDraftQuery(event.target.value)} placeholder="Search everything the team remembers" aria-label="Search memory" />
+        <Button type="submit" variant="outline">Search</Button>
+      </form>
+      <Tabs value={view} onValueChange={(next) => { save.reset(); setParams({ view: next }); }}>
+        <TabsList variant="line">
+          <TabsTrigger value="overview">Overview</TabsTrigger><TabsTrigger value="map">Map</TabsTrigger><TabsTrigger value="browse">Browse</TabsTrigger>
+        </TabsList>
+      </Tabs>
+      {view !== "browse" && insights.isError && <p role="alert" className="text-sm">Couldn't load the charts. <button className="underline" onClick={() => void insights.refetch()}>Retry</button></p>}
+      {view === "overview" && <MemoryOverview spaces={spaces} insights={insights.data} onSelect={openSpace} onSearch={(topic) => setParams({ q: topic })} />}
+      {view === "map" && (insights.data ? <MemoryMap map={insights.data.map} onOpenSpace={openSpace} onSearch={(topic) => setParams({ q: topic })} />
+        : insights.isPending && <p className="text-sm text-muted-foreground">Loading…</p>)}
+      {view === "browse" && <div className="flex flex-col gap-6 md:flex-row">
       <nav aria-label="Memory spaces" className="space-y-1 md:w-60 md:shrink-0">
         {groupSpaces(spaces).map((group) => <div key={group.kind}>
           <div className="px-3 pt-3 pb-1 text-xs text-muted-foreground">{group.label}</div>
           {group.spaces.map((entry) => {
             const current = !query && entry.id === space?.id;
             return <button key={entry.id} type="button" aria-current={current ? "page" : undefined}
-              onClick={() => { save.reset(); setParams({ space: entry.id }); }}
+              onClick={() => openSpace(entry.id)}
               className={cn("flex w-full items-center gap-2 rounded-md px-3 py-1.5 text-left text-sm hover:bg-accent", current && "bg-accent font-medium")}>
               <span className="min-w-0 flex-1 truncate">{entry.name}</span>
               {entry.count > 0 && <span className="shrink-0 text-xs text-muted-foreground">{entry.count}</span>}
@@ -123,15 +158,11 @@ export function Memory() {
         </div>)}
       </nav>
       <section aria-label="Memories" className="min-w-0 flex-1 space-y-4">
-        <form onSubmit={submitSearch} role="search" className="flex gap-2">
-          <Input value={draftQuery} onChange={(event) => setDraftQuery(event.target.value)} placeholder="Search everything the team remembers" aria-label="Search memory" />
-          <Button type="submit" variant="outline">Search</Button>
-        </form>
         {query ? <div className="flex items-center justify-between gap-2">
-          <h1 className="text-xl font-semibold">Results for “{query}”</h1>
+          <h2 className="text-lg font-semibold">Results for “{query}”</h2>
           <Button size="sm" variant="ghost" onClick={() => setParams({ space: spaceId })}>Clear</Button>
         </div> : space && <div>
-          <h1 className="text-xl font-semibold">{space.name}</h1>
+          <h2 className="text-lg font-semibold">{space.name}</h2>
           <p className="text-sm text-muted-foreground">{spaceDescription(space)}</p>
         </div>}
         {!query && space && space.kind !== "knowledge" && <form className="space-y-2"
@@ -155,7 +186,7 @@ export function Memory() {
           </ul>}
         {!query && list.hasNextPage && <Button variant="outline" size="sm" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>Show more</Button>}
       </section>
-      </div>
+      </div>}
     </div>
   );
 }

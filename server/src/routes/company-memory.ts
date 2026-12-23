@@ -28,6 +28,11 @@ export function companyMemoryRoutes(db: Db, service = companyMemoryService(db)) 
     res.json(await service.overview(companyId, readerFor(req, companyId)));
   });
 
+  router.get("/companies/:companyId/memory/insights", async (req, res) => {
+    const companyId = req.params.companyId as string;
+    res.json(await service.insights(companyId, readerFor(req, companyId)));
+  });
+
   router.get("/companies/:companyId/memory/items", async (req, res) => {
     const companyId = req.params.companyId as string;
     const reader = readerFor(req, companyId);
