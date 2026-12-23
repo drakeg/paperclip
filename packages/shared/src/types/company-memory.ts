@@ -7,6 +7,8 @@ export interface CompanyMemorySpace {
   name: string;
   /** Memories, or documents for a knowledge space. */
   count: number;
+  /** Indexed passages, when reported by the knowledge provider. */
+  passageCount?: number;
   lastSavedAt: string | null;
 }
 
