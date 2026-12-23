@@ -111,9 +111,19 @@ probe_ownership() {
         probe_failed=1
         log "ownership probe of $home_dir failed; it will run again on the next boot"
     fi
-    if [ -n "$first_mismatch" ]; then
+    if [ -n "$first_mismatch" ] && ! node_sees_own_files "$@"; then
         needs_repair=1
     fi
+}
+
+# Docker Desktop bind mounts report a file the host wrote as owned by whichever
+# user looks at it, so root sees root:root where node sees node:node. That is
+# not a mismatch, and treating it as one re-owned the whole tree on every boot.
+# Ask again as node: a really foreign file still shows its real owner. Only a
+# complete, clean walk counts; an unreadable directory keeps root's verdict.
+node_sees_own_files() {
+    node_mismatch="$(gosu node find "$home_dir" "$@" \( ! -user node -o ! -group node \) -print -quit 2>/dev/null)" \
+        && [ -z "$node_mismatch" ]
 }
 
 if [ -d "$home_dir" ]; then

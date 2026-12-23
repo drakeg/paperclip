@@ -6,7 +6,7 @@ import { getEmbeddedPostgresTestSupport, startEmbeddedPostgresTestDatabase } fro
 import { resolveExternalTestDatabaseUrl } from "../../../__tests__/helpers/external-test-database.js";
 import { createAgentLifecycle, configureAgentLifecycle } from "../../../services/agent-lifecycle.js";
 import { createLifecycleDriver } from "../../../services/agent-lifecycle-driver.js";
-import { agentExecutionsHaveStopped } from "../../../services/agent-execution-stop.js";
+import { agentExecutionsHaveStopped, agentExecutionStopBlocker } from "../../../services/agent-execution-stop.js";
 import { canRetryStoppedRun } from "../../../services/cancelled-native-startup.js";
 import { legacyExecutionNeedsReconciliation } from "../../../services/legacy-execution-recovery.js";
 import { legacyControllerBootId } from "../../../services/legacy-controller-lease.js";
@@ -130,6 +130,41 @@ const support = external ? { supported: true } : await getEmbeddedPostgresTestSu
       remoteTerminationReceipt(lease, { providerLeaseId: lease.providerLeaseId, state: "stopped" }) } }).where(eq(environmentLeases.id, lease.id));
     expect(await canRetryStoppedRun(db, run)).toBe(true);
     expect(await agentExecutionsHaveStopped(db, [agent.id])).toBe(true);
+  });
+
+  describe("a run cancelled before launch, such as by reassignment", () => {
+    async function settledFixture() {
+      const { agent, run } = await fixture("issue_reassigned", "settled");
+      const [settled] = await db.update(heartbeatRuns).set({
+        runnerProfileJson: { adapterDispatch: { adapterType: "codex_local" } },
+        resultJson: { ...run.resultJson, executionCancellation: { state: "requested" },
+          executionRecovery: { kind: "bootstrap", providerWorkStarted: false, preparationSettledAt: "2000-01-01T00:00:02Z" } },
+      }).where(eq(heartbeatRuns.id, run.id)).returning();
+      return { agent, run: settled };
+    }
+
+    it("does not block the agent once its preparation is settled", async () => {
+      const { agent } = await settledFixture();
+      expect(await agentExecutionStopBlocker(db, [agent.id])).toBeNull();
+    });
+
+    it.each([
+      { executionStage: "preparing" }, { executionStage: "dispatching" },
+      { sessionIdAfter: "provider-session" }, { processStartedAt: new Date("2000-01-01T00:00:00Z") },
+      { resultJson: { executionRecovery: { kind: "bootstrap", providerWorkStarted: false } } },
+      { resultJson: { executionRecovery: { kind: "bootstrap", providerWorkStarted: true, preparationSettledAt: "2000-01-01T00:00:02Z" } } },
+    ])("still blocks without full settlement proof: %j", async patch => {
+      const { agent, run } = await settledFixture();
+      await db.update(heartbeatRuns).set(patch).where(eq(heartbeatRuns.id, run.id));
+      expect(await agentExecutionStopBlocker(db, [agent.id])).toBe("legacy_stop_unproven");
+    });
+
+    it("still blocks when an execution event contradicts the receipt", async () => {
+      const { agent, run } = await settledFixture();
+      await db.insert(heartbeatRunEvents).values({ companyId: run.companyId, agentId: agent.id, runId: run.id,
+        seq: 1, eventType: "adapter.invoke" });
+      expect(await agentExecutionStopBlocker(db, [agent.id])).toBe("legacy_stop_unproven");
+    });
   });
 
   it("does not mistake an unproven HTTP dispatch for a resource wait", async () => {
