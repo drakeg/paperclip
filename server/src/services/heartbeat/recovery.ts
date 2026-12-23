@@ -2813,6 +2813,12 @@ export function createHeartbeatRecovery(db: Db, dependencies: HeartbeatRecoveryD
       // released while its child may still work.
       const legacyProcessProof = !nativeRun && (checksPersistedChildLiveness || run.processPid != null || run.processGroupId != null)
         ? await proveRunProcessGone(run, "legacy_run_process") : null;
+      // The child's container was replaced moments ago. Look again when the proof
+      // can settle; do not ask an operator to stop a run that will close itself.
+      if (legacyProcessProof?.reason === "controller_lease_grace") {
+        scope.onDeferredDeadline?.(Date.now() + 30_000);
+        continue;
+      }
       // Apply staleness threshold to avoid false positives
       if (staleThresholdMs > 0 && !priorBootSetupExpired && !legacyControllerGone && legacyProcessProof?.verdict !== "gone") {
         const refTime = run.updatedAt ? new Date(run.updatedAt).getTime() : 0;

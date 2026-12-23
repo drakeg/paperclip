@@ -4,6 +4,7 @@ import { readFileSync, readlinkSync } from "node:fs";
 import { hostname } from "node:os";
 import { databaseClientOptionsFromEnv, type DatabaseClientOptions } from "@paperclipai/db";
 import { readProcessStartedAt } from "./hot-restart.js";
+import { currentProcessOwnsPidNamespace } from "./pid-namespace-ownership.js";
 import { currentWorkspaceWorker, type WorkspaceWorker } from "./native-runtime/native-workspace-platform-proof.js";
 
 /**
@@ -14,6 +15,8 @@ import { currentWorkspaceWorker, type WorkspaceWorker } from "./native-runtime/n
 export type ControllerDeployment = { worker: WorkspaceWorker; exclusiveVolume: boolean; volumeId: string | null };
 export type ControllerProcess = {
   bootId: string; pid: number; hostHash: string; processStartedAt: string | null; deployment?: ControllerDeployment;
+  /** The exit of this process ends its whole PID namespace (the main process of a container). */
+  ownsPidNamespace?: true;
 };
 
 export function currentControllerDeployment(env: NodeJS.ProcessEnv = process.env): ControllerDeployment | null {
@@ -85,6 +88,7 @@ function processSpaceHash(): string {
 }
 
 const hostHash = processSpaceHash();
+const namespaceField: { ownsPidNamespace?: true } = currentProcessOwnsPidNamespace() ? { ownsPidNamespace: true } : {};
 
 /** OS-observed start time of any PID (epoch ms), or null when it cannot be read. */
 export async function observedProcessStartedAt(pid: number): Promise<number | null> {
@@ -149,7 +153,7 @@ export async function currentControllerProcess(): Promise<ControllerProcess> {
   const iso = startedAt === null ? null : new Date(startedAt).toISOString();
   resolvedProcessStartedAt = iso;
   notifyStamp();
-  return { bootId, pid: process.pid, hostHash, processStartedAt: iso, ...deploymentField() };
+  return { bootId, pid: process.pid, hostHash, processStartedAt: iso, ...deploymentField(), ...namespaceField };
 }
 
 /**
@@ -160,7 +164,7 @@ export async function currentControllerProcess(): Promise<ControllerProcess> {
  */
 export function currentControllerProcessStamp(): ControllerProcess {
   notifyStamp();
-  return { bootId, pid: process.pid, hostHash, processStartedAt: resolvedProcessStartedAt, ...deploymentField() };
+  return { bootId, pid: process.pid, hostHash, processStartedAt: resolvedProcessStartedAt, ...deploymentField(), ...namespaceField };
 }
 
 export function readControllerProcess(value: unknown): ControllerProcess | null {
@@ -171,7 +175,8 @@ export function readControllerProcess(value: unknown): ControllerProcess | null 
   const deployment = readDeployment(record.deployment);
   return { bootId: record.bootId, pid: record.pid, hostHash: record.hostHash,
     processStartedAt: typeof record.processStartedAt === "string" ? record.processStartedAt : null,
-    ...(deployment ? { deployment } : {}) };
+    ...(deployment ? { deployment } : {}),
+    ...(record.ownsPidNamespace === true ? { ownsPidNamespace: true as const } : {}) };
 }
 
 /**

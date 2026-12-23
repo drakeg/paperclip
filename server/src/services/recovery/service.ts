@@ -731,7 +731,7 @@ export type AdapterFailureRecoveryClassification =
 export function classifyAdapterFailureForRecovery(
   latestRun: Pick<
     NonNullable<LatestIssueRun>,
-    "error" | "errorCode" | "resultJson"
+    "error" | "errorCode" | "resultJson" | "finishedAt"
   >,
   now = new Date(),
 ): AdapterFailureRecoveryClassification {
@@ -779,21 +779,26 @@ export function classifyAdapterFailureForRecovery(
     : null;
   if (
     parsedPersistedRetryAt &&
-    !Number.isNaN(parsedPersistedRetryAt.getTime()) &&
-    parsedPersistedRetryAt > now
+    !Number.isNaN(parsedPersistedRetryAt.getTime())
   ) {
     return {
       kind: "provider_quota",
-      retryAt: parsedPersistedRetryAt,
+      // A saved time that passed has released the wait.
+      retryAt: parsedPersistedRetryAt > now ? parsedPersistedRetryAt : now,
       parsedResetTime: true,
     };
   }
 
-  const parsedClockReset = parseProviderQuotaClockReset(error, now);
+  const parsedClockReset = parseProviderQuotaClockReset(
+    error,
+    // A bare clock is relative to the failure. Read from `now`, a reset that
+    // passed would move to the next day on every check.
+    latestRun.finishedAt ?? now,
+  );
   if (parsedClockReset) {
     return {
       kind: "provider_quota",
-      // A calendar reset read after it passed has released the wait.
+      // A reset read after it passed has released the wait.
       retryAt: parsedClockReset > now ? parsedClockReset : now,
       parsedResetTime: true,
     };
@@ -1210,6 +1215,7 @@ export function recoveryService(
         resultJson: recoveryRunResultColumn,
         startedAt: heartbeatRuns.startedAt,
         createdAt: heartbeatRuns.createdAt,
+        finishedAt: heartbeatRuns.finishedAt,
       })
       .from(heartbeatRuns)
       .where(
