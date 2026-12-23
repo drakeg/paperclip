@@ -12,6 +12,9 @@ export function isProviderQuotaActionRequired(run: { resultJson?: unknown } | nu
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const MONTH_NAMES = "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?";
 const MAX_DATED_RESET_AHEAD_MS = 45 * 24 * 60 * 60_000;
+/** A provider prints the reset to the minute, and the failure is read a little later. */
+const PASSED_CLOCK_GRACE_MS = 15 * 60_000;
+const PASSED_CLOCK_RETRY_MS = 60_000;
 const RESET_PATTERN = new RegExp(
   "(?:try again at|resets?(?:\\s+(?:at|on))?)\\s+" +
     // Optional calendar date, as in "resets Nov 12, 6pm (UTC)" for a weekly limit.
@@ -23,7 +26,10 @@ const RESET_PATTERN = new RegExp(
 /**
  * Reads a provider's "try again at 4:30 PM (America/Chicago)", "resets 2am
  * (UTC)" or "resets Nov 12, 6pm (UTC)" wording. A clock alone is the next
- * matching wall-clock instant after `now`; a calendar date is its occurrence
+ * matching wall-clock instant after `now`, except that a clock which passed in
+ * the last 15 minutes is a reset that just happened: it returns one minute
+ * after `now`, not the next day. Pass the time the failure was reported as
+ * `now`, so that a later reading does not move the reset. A calendar date is its occurrence
  * nearest `now`, which is in the past when the reset already passed. A clock
  * without a time zone is read as UTC.
  */
@@ -104,6 +110,11 @@ export function parseProviderQuotaClockReset(error: string, now: Date) {
     const month = Number(nowParts.month) - 1;
     const day = Number(nowParts.day);
     const sameDay = instant(year, month, day)!;
+    // Just after midnight, the clock that just passed is the previous day's.
+    for (const candidate of [sameDay, instant(year, month, day - 1)!]) {
+      const passedMs = now.getTime() - candidate.getTime();
+      if (passedMs >= 0 && passedMs <= PASSED_CLOCK_GRACE_MS) return new Date(now.getTime() + PASSED_CLOCK_RETRY_MS);
+    }
     return sameDay.getTime() > now.getTime() ? sameDay : instant(year, month, day + 1);
   } catch {
     return null;

@@ -57,6 +57,23 @@ describe("parseProviderQuotaClockReset", () => {
   });
 });
 
+describe("a clock reset that just passed", () => {
+  it.each([
+    // The provider truncates 5:25:40 to 5:25, and the failure is read seconds later.
+    ["try again at 5:25 AM (America/New_York)", "2026-12-22T10:25:10.000Z", "2026-12-22T10:26:10.000Z"],
+    ["try again at 5:25 AM", "2026-12-22T05:30:00.000Z", "2026-12-22T05:31:00.000Z"],
+    // Just after midnight, the passed reset belongs to the previous day.
+    ["resets 11:58pm (UTC)", "2026-12-22T00:03:00.000Z", "2026-12-22T00:04:00.000Z"],
+  ])("retries %s read at %s within a minute, not a day later", (wording, now, expected) => {
+    expect(parseProviderQuotaClockReset(wording, new Date(now))).toEqual(new Date(expected));
+  });
+
+  it("still reads a clock outside the grace as the next day", () => {
+    expect(parseProviderQuotaClockReset("try again at 5:25 AM", new Date("2026-12-22T05:41:00.000Z")))
+      .toEqual(new Date("2026-12-23T05:25:00.000Z"));
+  });
+});
+
 const weeklyLimit = "ACP agent reported a terminal limit failure.\nYou've hit your weekly limit · resets Nov 10, 3pm (UTC)";
 
 describe("dated provider quota reset compatibility", () => {

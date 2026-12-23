@@ -293,7 +293,20 @@ function nextClockTimeInTimeZone(input: {
   return retryAt;
 }
 
+/** Codex prints the reset to the minute, and the failure is read a little later. */
+const PASSED_RESET_GRACE_MS = 15 * 60_000;
+const PASSED_RESET_RETRY_MS = 60_000;
+
+/**
+ * The next time the reset clock occurs. A clock that passed in the last 15
+ * minutes is a reset that just happened: retry in a minute, not a day later.
+ */
 function parseLocalClockTime(clockText: string, now: Date): Date | null {
+  const next = nextLocalClockTime(clockText, new Date(now.getTime() - PASSED_RESET_GRACE_MS - 1));
+  return next && next.getTime() <= now.getTime() ? new Date(now.getTime() + PASSED_RESET_RETRY_MS) : next;
+}
+
+function nextLocalClockTime(clockText: string, now: Date): Date | null {
   const normalized = clockText.trim();
   const match = normalized.match(/^(\d{1,2})(?::(\d{2}))?\s*([ap])\.?\s*m\.?(?:\s*\(([^)]+)\)|\s+([A-Z]{2,5}))?$/i);
   if (!match) return null;
