@@ -43,6 +43,8 @@ type StubOptions = {
   deepMismatch?: boolean;
   /** The full-tree find exits non-zero without printing a mismatch (e.g. an I/O error). */
   fullProbeFails?: boolean;
+  /** Docker Desktop bind mount: root sees a mismatch, node sees its own files. */
+  nodeSeesOwnFiles?: boolean;
   /** The node user's passwd home; null models a host without a node passwd entry. */
   nodeHome?: string | null;
 };
@@ -76,7 +78,8 @@ function installStubs(ids: StubOptions) {
       `esac`,
     ].join("\n"),
   );
-  writeStub("gosu", `echo "gosu $*" >> "${logFile}"\nshift\nexec "$@"`);
+  const nodeProbe = ids.nodeSeesOwnFiles ? `if [ "$2" = "find" ]; then exit 0; fi\n` : "";
+  writeStub("gosu", `echo "gosu $*" >> "${logFile}"\n${nodeProbe}shift\nexec "$@"`);
   const nodeHome = ids.nodeHome === undefined ? "/paperclip" : ids.nodeHome;
   writeStub(
     "getent",
@@ -127,6 +130,15 @@ describe("docker-entrypoint.sh", () => {
     expect(calls).toContain("groupmod -o -g 1001 node");
     expect(calls).toContain(`chown -R node:node ${stubDir}`);
     expect(calls).toContain("gosu node echo ENTRYPOINT-CMD-RAN");
+  });
+
+  it("skips the repair when only root sees a mismatch (Docker Desktop bind mount)", async () => {
+    installStubs({ uid: 0, gid: 0, homeMismatch: true, nodeSeesOwnFiles: true });
+
+    const { stdout, calls } = await runEntrypoint({ PAPERCLIP_HOME: stubDir });
+
+    expect(stdout).toContain("ENTRYPOINT-CMD-RAN");
+    expect(calls).not.toContain("chown");
   });
 
   it("moves the app home away during the remap so usermod does not walk it", async () => {

@@ -2,10 +2,33 @@ import { readProcessStartedAt } from "./hot-restart.js";
 import { readLeaseReleaseDeferral } from "./environment-lease-release-deferral.js";
 import { runUsedConversationAdapter } from "./conversation-continuation.js";
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
-import { environmentLeases, heartbeatRuns, nativeRunFinalizations, type Db } from "@paperclipai/db";
+import { environmentLeases, heartbeatRunEvents, heartbeatRuns, nativeRunFinalizations, type Db } from "@paperclipai/db";
 import { hasNativeLocalProcessStop } from "./native-local-process-stop.js";
 import { hasRemoteTerminationReceipt } from "./remote-execution-termination.js";
 import { isCancelledNativeStartup } from "./cancelled-native-startup.js";
+import { executionStartedEventPredicate } from "./pre-dispatch-execution-evidence.js";
+import { hasRequiredWorkspaceRecovery } from "./workspace-restore-recovery-state.js";
+
+/**
+ * A run cancelled while it was still preparing (for example, its task was
+ * reassigned) never started a provider. Settlement records that verdict once
+ * the preparer has unwound and its leases are clean. Only an operator Stop also
+ * gets an `acknowledged` receipt, so read the settlement itself; otherwise one
+ * system cancellation blocks the agent's pause and resume forever. Any retained
+ * trace of execution overrides the receipt.
+ */
+async function hasSettledPreparation(db: Db, run: typeof heartbeatRuns.$inferSelect): Promise<boolean> {
+  const recovery = run.resultJson?.executionRecovery as Record<string, unknown> | undefined;
+  if (run.executionStage !== "settled" || recovery?.kind !== "bootstrap" || recovery.providerWorkStarted !== false
+    || typeof recovery.preparationSettledAt !== "string" || !run.finishedAt
+    || run.processStartedAt || run.sessionIdAfter || run.nativeIssueId || run.nativeSessionId
+    || run.runnerProfileJson?.nativeExecutionInput != null
+    || run.resultJson?.workspaceRestoreFailure != null || hasRequiredWorkspaceRecovery(run.resultJson)) return false;
+  const [execution] = await db.select({ id: heartbeatRunEvents.id }).from(heartbeatRunEvents).where(and(
+    eq(heartbeatRunEvents.companyId, run.companyId), eq(heartbeatRunEvents.runId, run.id), executionStartedEventPredicate(),
+  )).limit(1);
+  return !execution;
+}
 
 /** Cancellation changes admission. Process and lease evidence controls cleanup. */
 export async function agentExecutionsHaveStopped(db: Db, agentIds: string[]) {
@@ -64,6 +87,7 @@ export async function agentExecutionStopBlocker(db: Db, agentIds: string[]): Pro
     if (run.runtimeMode === "legacy" && !run.processPid && !run.processGroupId &&
         (run.resultJson?.executionCancellation as Record<string, unknown> | undefined)?.state !== "acknowledged" &&
         !(run.executionStage === "settled" && !await runUsedConversationAdapter(db, run)) &&
+        !await hasSettledPreparation(db, run) &&
         !await isCancelledNativeStartup(db, run, coordinators.find(row => row.runId === run.id))) return "legacy_stop_unproven";
   }
   // Release an expired owner only after its cancelled execution has stop proof.
