@@ -2149,6 +2149,29 @@ describe("renderPaperclipWakePrompt", () => {
     },
   );
 
+  it("tells the owner to continue the work when a run stopped on a status note", () => {
+    const prompt = renderPaperclipWakePrompt(
+      {
+        reason: "issue_disposition_repair",
+        issue: { id: "issue-1", identifier: "MAD-767", title: "Release", status: "in_progress" },
+        recovery: {
+          cause: "deliberate_wait_without_target",
+          originalAssignee: { id: "agent-1", name: "Alex" },
+          attemptCount: 2,
+          maxAttempts: 5,
+        },
+        commentWindow: { requestedCount: 0, includedCount: 0, missingCount: 0 },
+        comments: [],
+        fallbackFetchNeeded: false,
+      },
+      { includeExecutionContract: true },
+    );
+    expect(prompt).toContain("Continue the actual work now");
+    expect(prompt).toContain("is not one of these and only wakes you again");
+    expect(prompt).not.toContain("not to do the work");
+    expect(prompt).not.toContain("send back to Alex");
+  });
+
   it.each([
     [
       "process_lost",

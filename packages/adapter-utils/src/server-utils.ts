@@ -2551,6 +2551,15 @@ function renderPaperclipWakePromptBody(
         "Keep the final response concise and provider-facing. Do not narrate Paperclip workflow, checkout, status, or completion bookkeeping. Keep wait and review dispositions in the semantic control fields rather than appending status boilerplate to the answer. Mention task state only when the user asks about it or must act on a real blocker.",
         "",
       ]
+    : recovery?.cause === "deliberate_wait_without_target"
+      ? [
+          // This wake goes to the task's own owner. The recovery contract below
+          // ("do not do the work, send it back") made owners hand the task to
+          // themselves in a comment, which scheduled the next repair, and so on.
+          "Continuation contract: you own this task, and your previous run stopped with a status note while work was still open. Continue the actual work now, from durable progress. Do not redo completed steps.",
+          "End this run in a state Paperclip can act on: `done`, handed to a reviewer, `blocked` with the blocking issue linked, or `in_progress` with a scheduled issue monitor. A comment that hands the task back to you, or asks for a retry, is not one of these and only wakes you again.",
+          "",
+        ]
     : recoveryScoped
       ? [
           "Recovery contract: your job is to RECOVER this task, not to do the work. Do not produce the deliverable yourself.",
