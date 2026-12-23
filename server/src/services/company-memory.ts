@@ -15,7 +15,7 @@ const SEARCH_LIMIT = 20;
 const SECRET = /bearer\s+\S{8}|api[_ -]?key\s*[:=]|password\s*[:=]|secret\s*[:=]|-----BEGIN |gh[pousr]_|\bsk-[A-Za-z0-9]/i;
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
-type Bank = { bank_id: string; fact_count?: number; document_count?: number; last_write_at?: string | null; last_document_at?: string | null };
+type Bank = { bank_id: string; fact_count?: number; document_count?: number; passage_count?: number; last_write_at?: string | null; last_document_at?: string | null };
 type Fact = { id: string; text: string; date?: string | null; mentioned_at?: string | null; scores?: { final?: number } };
 type Scope = { space: CompanyMemorySpace; bank: string; exists: boolean };
 
@@ -84,7 +84,7 @@ export function companyMemoryService(db: Db, baseUrl: string | null = memoryServ
         const slug = bank.bank_id.slice(libraryPrefix.length);
         const name = slug.replaceAll("-", " ");
         return { bank: bank.bank_id, exists: true, space: { id: `knowledge:${slug}`, kind: "knowledge",
-          name: name.charAt(0).toUpperCase() + name.slice(1), count: bank.document_count ?? 0, lastSavedAt: bank.last_document_at ?? null } };
+          name: name.charAt(0).toUpperCase() + name.slice(1), count: bank.document_count ?? 0, passageCount: bank.passage_count, lastSavedAt: bank.last_document_at ?? null } };
       }).sort((a, b) => byName(a.space, b.space)),
     ];
   }

@@ -1,3 +1,4 @@
+import { MemoryOverview } from "./MemoryOverview";
 import { useEffect, useState, type FormEvent } from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { CompanyMemoryItem, CompanyMemorySpace, CompanyMemorySpaceKind } from "@paperclipai/shared";
@@ -104,7 +105,9 @@ export function Memory() {
   const active = query ? search : list;
   const items = query ? search.data?.items ?? [] : list.data?.pages.flatMap((page) => page.items) ?? [];
   return (
-    <div className="flex flex-col gap-6 md:flex-row">
+    <div className="flex flex-col gap-6">
+      <MemoryOverview spaces={spaces} onSelect={(id) => { save.reset(); setParams({ space: id }); }} />
+      <div className="flex flex-col gap-6 md:flex-row">
       <nav aria-label="Memory spaces" className="space-y-1 md:w-60 md:shrink-0">
         {groupSpaces(spaces).map((group) => <div key={group.kind}>
           <div className="px-3 pt-3 pb-1 text-xs text-muted-foreground">{group.label}</div>
@@ -152,6 +155,7 @@ export function Memory() {
           </ul>}
         {!query && list.hasNextPage && <Button variant="outline" size="sm" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>Show more</Button>}
       </section>
+      </div>
     </div>
   );
 }
