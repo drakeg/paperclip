@@ -3,7 +3,6 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { UNADDRESSED_MAILBOX, type Agent, type MailboxBox, type MailboxItem } from "@paperclipai/shared";
 import { Link, useNavigate, useParams, useSearchParams } from "@/lib/router";
 import { agentsApi } from "../api/agents";
-import { authApi } from "../api/auth";
 import { issuesApi } from "../api/issues";
 import { mailboxesApi } from "../api/mailboxes";
 import { MailboxWorkItem } from "../components/MailboxWorkItem";
@@ -12,12 +11,12 @@ import { Button } from "../components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "../components/ui/tabs";
 import { useBreadcrumbs } from "../context/BreadcrumbContext";
 import { useCompany } from "../context/CompanyContext";
-import { requestWork, taskWork } from "../lib/mailbox-work";
+import { TASK_STATUSES, useMyMailbox } from "../hooks/useMyMailbox";
+import { requestWork } from "../lib/mailbox-work";
 import { queryKeys } from "../lib/queryKeys";
 import { timeAgo } from "../lib/timeAgo";
 import { agentRouteRef, cn } from "../lib/utils";
 
-const TASK_STATUSES = "todo,in_progress,in_review,blocked";
 type MailboxTab = MailboxBox | "tasks";
 
 const KIND_LABELS: Record<string, string> = {
@@ -69,7 +68,7 @@ export function Mailboxes() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { setBreadcrumbs } = useBreadcrumbs();
-  useEffect(() => { setBreadcrumbs([{ label: "Mailboxes" }]); }, [setBreadcrumbs]);
+  useEffect(() => { setBreadcrumbs([{ label: owner === "me" ? "My mailbox" : "Mailboxes" }]); }, [owner, setBreadcrumbs]);
 
   const tabs = mailboxTabs(owner);
   const tab = tabs.find(({ value }) => value === searchParams.get("tab"))?.value ?? "inbox";
@@ -94,20 +93,8 @@ export function Mailboxes() {
   });
 
   const mine = owner === "me";
-  const session = useQuery({ queryKey: queryKeys.auth.session, queryFn: () => authApi.getSession() });
-  const userId = session.data?.user?.id ?? session.data?.session?.userId ?? null;
-  const myTasks = useQuery({
-    queryKey: ["mailboxes", companyId, "me", "tasks"],
-    queryFn: async () => {
-      const [assigned, blocked] = await Promise.all([
-        issuesApi.list(companyId!, { assigneeUserId: "me", status: TASK_STATUSES }),
-        issuesApi.list(companyId!, { attention: "blocked", includeBlockedInboxAttention: true, includeRoutineExecutions: true,
-          includeAgentCreatedTasks: true, includeParticipatedTasks: true, limit: 200 }),
-      ]);
-      return { assigned, blocked };
-    },
-    enabled: !!companyId && mine,
-  });
+  const myMailbox = useMyMailbox(companyId);
+  const { userId, tasks: myTasks } = myMailbox;
 
   const agentById = useMemo(() => new Map((agents.data ?? []).map((agent): [string, Agent] => [agent.id, agent])), [agents.data]);
   const names = useMemo(() => new Map([...agentById].map(([id, agent]) => [id, agent.name])), [agentById]);
@@ -116,14 +103,14 @@ export function Mailboxes() {
   const active = tab === "tasks" ? tasks : requests;
   const items = requests.data?.pages.flatMap((page) => page.items) ?? [];
   const waiting = mine && tab === "inbox";
-  const taskRows = waiting && myTasks.data ? taskWork(myTasks.data.assigned, myTasks.data.blocked, userId, items) : [];
+  const taskRows = waiting ? myMailbox.taskRows : [];
   const activeAgents = (agents.data ?? []).filter((agent) => agent.status !== "terminated");
   const empty = waiting ? items.length === 0 && myTasks.isSuccess && taskRows.length === 0 : tab === "tasks" ? tasks.data?.length === 0 : items.length === 0;
 
   return (
     <div className="flex flex-col gap-6 md:flex-row">
       <nav aria-label="Mailboxes" className="space-y-1 md:w-60 md:shrink-0">
-        <MailboxLink to="/mailboxes" label="My mailbox" count={summary.data?.me.requests ?? 0} active={owner === "me"} />
+        <MailboxLink to="/mailboxes" label="My mailbox" count={myMailbox.count} active={owner === "me"} />
         <MailboxLink to={`/mailboxes/${UNADDRESSED_MAILBOX}`} label="Sent to no one"
           count={summary.data?.unaddressed.requests ?? 0} active={owner === UNADDRESSED_MAILBOX} />
         <div className="px-3 pt-4 pb-1 text-xs text-muted-foreground">Agents</div>

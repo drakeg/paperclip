@@ -186,4 +186,9 @@ describe("company routes", () => {
     // Already-prefixed paths are returned untouched.
     expect(applyCompanyPrefix("/PAP/artifacts", "PAP")).toBe("/PAP/artifacts");
   });
+
+  it.each(["/mailboxes", "/mailboxes/agent-1?tab=tasks", "/mailbox", "/memory?space=company"])("treats %s as a page, not a company", (path) => {
+    expect(extractCompanyPrefixFromPath(path.split("?")[0]!)).toBeNull();
+    expect(applyCompanyPrefix(path, "MAD")).toBe(`/MAD${path}`);
+  });
 });

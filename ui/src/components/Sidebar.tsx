@@ -4,6 +4,7 @@ import { useCoordinatorWorkspaceEnabled } from "@/hooks/useCoordinatorWorkspaceE
 import {
   Inbox,
   ListChecks,
+  Brain,
   Mails,
   CircleCheck,
   Target,
@@ -45,6 +46,7 @@ import { instanceSettingsApi } from "../api/instanceSettings";
 import { queryKeys } from "../lib/queryKeys";
 import { useAttentionBadge } from "../hooks/useAttentionViews";
 import { useInboxBadge } from "../hooks/useInboxBadge";
+import { useMyMailbox } from "../hooks/useMyMailbox";
 import { useInboxMinePrefetchHandlers } from "../hooks/useInboxMineIssues";
 import { useStreamlinedUiEnabled } from "../hooks/useStreamlinedUiEnabled";
 import { usePublishSharedQueryData, useSharedPollingQuery } from "../hooks/useSharedPolling";
@@ -71,6 +73,7 @@ function ClassicSidebar({ children }: { children?: ReactNode }) {
   const { selectedCompanyId, selectedCompany } = useCompany();
   const { enabled: streamlinedUiEnabled } = useStreamlinedUiEnabled();
   const inboxBadge = useInboxBadge(selectedCompanyId);
+  const myMailbox = useMyMailbox(selectedCompanyId);
   const { data: experimentalSettings } = useQuery({
     queryKey: queryKeys.instance.experimentalSettings,
     queryFn: () => instanceSettingsApi.getExperimental(),
@@ -208,7 +211,8 @@ function ClassicSidebar({ children }: { children?: ReactNode }) {
               {agentChatEnabled && !chatRail ? chatItem : null}
             </>
           )}
-          <SidebarNavItem to="/mailboxes" label="Mailboxes" icon={Mails} />
+          <SidebarNavItem to="/mailboxes" label="My mailbox" icon={Mails} badge={myMailbox.count} badgeLabel="waiting for you" />
+          <SidebarNavItem to="/memory" label="Memory" icon={Brain} />
           {showDecisions ? (
             <SidebarNavItem
               to="/decisions"

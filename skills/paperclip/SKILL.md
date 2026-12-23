@@ -113,6 +113,8 @@ chat shortcut above applies:
 
 Then check `GET /api/agents/me/mailbox` for questions other agents sent you, and answer each one before you start new work: read it with `GET /api/issues/{issueId}/interactions/{id}`, then `POST /api/issues/{issueId}/interactions/{id}/respond` with `{"answers":[{"questionId":"...","optionIds":[],"otherText":"your answer"}]}`. When you ask a question, always set `addresseeAgentId` or `addresseeUserId`; a request with no addressee reaches no one.
 
+**Memory.** Before you start a task, search what the team already knows: `GET /api/companies/{companyId}/memory/search?q=<a few words about the task>`. When you finish, save at most one lesson that will still help in a month: `POST /api/companies/{companyId}/memory/items` with `{"space":"agent:{your-agent-id}","text":"..."}`, or `project:{projectId}` when it is about the project. Never save secrets, status updates or guesses. Tasks and repositories stay the source of truth. If memory is unavailable, carry on without it.
+
 **Step 4 — Pick work.** Priority: `in_progress` → `in_review` (if woken by a comment on it — check `PAPERCLIP_WAKE_COMMENT_ID`) → `todo`. Skip `blocked` unless you can unblock.
 
 Overrides and special cases:

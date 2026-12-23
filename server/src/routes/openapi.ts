@@ -3903,6 +3903,53 @@ registry.registerPath({
   responses: { 200: r.ok(), 401: r.unauthorized, 403: r.forbidden, 404: r.notFound },
 });
 
+const memoryCompanyParams = z.object({ companyId: z.string() });
+
+registry.registerPath({
+  method: "get",
+  path: "/api/companies/{companyId}/memory",
+  tags: ["memory"],
+  summary: "List the company's memory spaces",
+  request: { params: memoryCompanyParams },
+  responses: { 200: r.ok(), 401: r.unauthorized, 403: r.forbidden },
+});
+
+registry.registerPath({
+  method: "get",
+  path: "/api/companies/{companyId}/memory/items",
+  tags: ["memory"],
+  summary: "List what is saved in one memory space",
+  request: { params: memoryCompanyParams, query: z.object({ space: z.string(), offset: z.coerce.number().int().min(0).optional() }) },
+  responses: { 200: r.ok(), 401: r.unauthorized, 403: r.forbidden, 404: r.notFound },
+});
+
+registry.registerPath({
+  method: "get",
+  path: "/api/companies/{companyId}/memory/search",
+  tags: ["memory"],
+  summary: "Search memory by meaning, in every readable space or in one",
+  request: { params: memoryCompanyParams, query: z.object({ q: z.string(), space: z.string().optional() }) },
+  responses: { 200: r.ok(), 401: r.unauthorized, 403: r.forbidden },
+});
+
+registry.registerPath({
+  method: "post",
+  path: "/api/companies/{companyId}/memory/items",
+  tags: ["memory"],
+  summary: "Save a memory",
+  request: { params: memoryCompanyParams, body: { content: { "application/json": { schema: z.object({ space: z.string(), text: z.string() }) } } } },
+  responses: { 202: r.ok(), 401: r.unauthorized, 403: r.forbidden, 404: r.notFound },
+});
+
+registry.registerPath({
+  method: "delete",
+  path: "/api/companies/{companyId}/memory/items/{itemId}",
+  tags: ["memory"],
+  summary: "Forget a memory",
+  request: { params: z.object({ companyId: z.string(), itemId: z.string() }), query: z.object({ space: z.string() }) },
+  responses: { 200: r.ok(), 401: r.unauthorized, 403: r.forbidden, 404: r.notFound },
+});
+
 registry.registerPath({
   method: "get",
   path: "/api/agents/me/inbox-lite",
