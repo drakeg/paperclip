@@ -36,7 +36,9 @@ function addressedTo(owner: MailboxOwner): SQL {
 }
 
 function boxCondition(owner: MailboxOwner, box: MailboxBox): SQL | null {
-  if (box === "inbox") return and(eq(interactions.status, "pending"), openTask(), addressedTo(owner))!;
+  // Anyone may answer a request that names no one, so each person also sees it in their own inbox.
+  if (box === "inbox") return and(eq(interactions.status, "pending"), openTask(),
+    owner.kind === "user" ? or(addressedTo(owner), unaddressed()) : addressedTo(owner))!;
   if (box === "sent") {
     if (owner.kind === "agent") return eq(interactions.createdByAgentId, owner.agentId);
     if (owner.kind === "user") return eq(interactions.createdByUserId, owner.userId);
@@ -77,7 +79,7 @@ export function mailboxService(db: Db) {
       const requests = new Map(requestRows.map((row) => [row.agentId, row.total]));
       const tasks = new Map(taskRows.map((row) => [row.agentId, row.total]));
       return {
-        me: { requests: mine[0]?.total ?? 0 },
+        me: { requests: (mine[0]?.total ?? 0) + (open[0]?.total ?? 0) },
         unaddressed: { requests: open[0]?.total ?? 0 },
         agents: roster.map(({ id }) => ({ agentId: id, requests: requests.get(id) ?? 0, tasks: tasks.get(id) ?? 0 })),
       };

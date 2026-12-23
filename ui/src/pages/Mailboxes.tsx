@@ -3,13 +3,16 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { UNADDRESSED_MAILBOX, type Agent, type MailboxBox, type MailboxItem } from "@paperclipai/shared";
 import { Link, useNavigate, useParams, useSearchParams } from "@/lib/router";
 import { agentsApi } from "../api/agents";
+import { authApi } from "../api/auth";
 import { issuesApi } from "../api/issues";
 import { mailboxesApi } from "../api/mailboxes";
+import { MailboxWorkItem } from "../components/MailboxWorkItem";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "../components/ui/tabs";
 import { useBreadcrumbs } from "../context/BreadcrumbContext";
 import { useCompany } from "../context/CompanyContext";
+import { requestWork, taskWork } from "../lib/mailbox-work";
 import { queryKeys } from "../lib/queryKeys";
 import { timeAgo } from "../lib/timeAgo";
 import { agentRouteRef, cn } from "../lib/utils";
@@ -90,13 +93,32 @@ export function Mailboxes() {
     enabled: !!companyId && tab === "tasks",
   });
 
+  const mine = owner === "me";
+  const session = useQuery({ queryKey: queryKeys.auth.session, queryFn: () => authApi.getSession() });
+  const userId = session.data?.user?.id ?? session.data?.session?.userId ?? null;
+  const myTasks = useQuery({
+    queryKey: ["mailboxes", companyId, "me", "tasks"],
+    queryFn: async () => {
+      const [assigned, blocked] = await Promise.all([
+        issuesApi.list(companyId!, { assigneeUserId: "me", status: TASK_STATUSES }),
+        issuesApi.list(companyId!, { attention: "blocked", includeBlockedInboxAttention: true, includeRoutineExecutions: true,
+          includeAgentCreatedTasks: true, includeParticipatedTasks: true, limit: 200 }),
+      ]);
+      return { assigned, blocked };
+    },
+    enabled: !!companyId && mine,
+  });
+
   const agentById = useMemo(() => new Map((agents.data ?? []).map((agent): [string, Agent] => [agent.id, agent])), [agents.data]);
   const names = useMemo(() => new Map([...agentById].map(([id, agent]) => [id, agent.name])), [agentById]);
   const selectedAgent = agentById.get(owner);
   const heading = owner === "me" ? "My mailbox" : owner === UNADDRESSED_MAILBOX ? "Sent to no one" : selectedAgent?.name ?? "Mailbox";
   const active = tab === "tasks" ? tasks : requests;
   const items = requests.data?.pages.flatMap((page) => page.items) ?? [];
-  const empty = tab === "tasks" ? tasks.data?.length === 0 : items.length === 0;
+  const waiting = mine && tab === "inbox";
+  const taskRows = waiting && myTasks.data ? taskWork(myTasks.data.assigned, myTasks.data.blocked, userId, items) : [];
+  const activeAgents = (agents.data ?? []).filter((agent) => agent.status !== "terminated");
+  const empty = waiting ? items.length === 0 && myTasks.isSuccess && taskRows.length === 0 : tab === "tasks" ? tasks.data?.length === 0 : items.length === 0;
 
   return (
     <div className="flex flex-col gap-6 md:flex-row">
@@ -119,7 +141,7 @@ export function Mailboxes() {
           </Button>}
         </div>
         {owner === UNADDRESSED_MAILBOX && <p className="text-sm text-muted-foreground">
-          These requests name no recipient, so no one was told about them. Open one to answer it.
+          These requests name no recipient. They also show in your own mailbox, where you can answer them.
         </p>}
         <Tabs value={tab} onValueChange={(next) => navigate(`/mailboxes/${owner}?tab=${next}`, { replace: true })}>
           <TabsList variant="line">
@@ -136,7 +158,14 @@ export function Mailboxes() {
             </li>)}
           </ul>
           : <ul className="divide-y divide-border">
-            {items.map((item) => <li key={item.id} className="space-y-1 py-3">
+            {waiting && companyId ? <>
+              {items.map((item) => <MailboxWorkItem key={item.id} companyId={companyId} work={requestWork(item)}
+                meta={`${KIND_LABELS[item.kind] ?? "Request"} · ${mailboxRoute(item, names)} · ${timeAgo(item.createdAt)}`}
+                agents={activeAgents} agentMap={agentById} currentUserId={userId} />)}
+              {taskRows.map(({ work, issue }) => <MailboxWorkItem key={work.key} companyId={companyId} work={work}
+                meta={`${issue.assigneeUserId ? "Assigned to you" : "Waiting for you"} · ${issue.status.replaceAll("_", " ")} · updated ${timeAgo(issue.updatedAt)}`}
+                agents={activeAgents} agentMap={agentById} currentUserId={userId} />)}
+            </> : items.map((item) => <li key={item.id} className="space-y-1 py-3">
               <Link to={`/issues/${item.issueIdentifier ?? item.issueId}#interaction-${item.id}`} className="text-sm font-medium hover:underline">
                 {item.issueIdentifier} {item.issueTitle}
               </Link>
@@ -147,6 +176,7 @@ export function Mailboxes() {
               </p>
             </li>)}
           </ul>}
+        {waiting && myTasks.isError && <p role="alert" className="text-sm">Couldn't load your tasks. <button className="underline" onClick={() => void myTasks.refetch()}>Retry</button></p>}
         {tab !== "tasks" && requests.hasNextPage && <Button variant="outline" size="sm" disabled={requests.isFetchingNextPage} onClick={() => void requests.fetchNextPage()}>Show more</Button>}
       </section>
     </div>
