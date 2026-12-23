@@ -42,8 +42,8 @@ vi.mock("../hooks/useInboxBadge", () => ({
   useInboxBadge: () => ({ inbox: 96 }),
 }));
 
-vi.mock("@/hooks/useCoordinatorAttentionCount", () => ({
-  useCoordinatorAttentionCount: () => 96,
+vi.mock("@/hooks/useMyMailbox", () => ({
+  useMyMailbox: () => ({ count: 96 }),
 }));
 
 describe("MobileBottomNav", () => {

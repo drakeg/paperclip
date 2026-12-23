@@ -1,6 +1,6 @@
 import { useCoordinatorWorkspaceEnabled } from "@/hooks/useCoordinatorWorkspaceEnabled";
 import { useMemo } from "react";
-import { useCoordinatorAttentionCount } from "@/hooks/useCoordinatorAttentionCount";
+import { useMyMailbox } from "@/hooks/useMyMailbox";
 import { NavLink, useLocation } from "@/lib/router";
 import {
   House,
@@ -60,7 +60,7 @@ export function MobileBottomNav({ visible }: MobileBottomNavProps) {
   const unreadChats = useCachedUnreadChatCount(selectedCompanyId);
   const inboxBadge = useInboxBadge(coordinatorWorkspaceEnabled ? null : selectedCompanyId);
   const { enabled: combinedInboxTasksEnabled } = useCombinedInboxTasksEnabled();
-  const attentionCount = useCoordinatorAttentionCount(selectedCompanyId, coordinatorWorkspaceEnabled);
+  const myMailbox = useMyMailbox(selectedCompanyId, coordinatorWorkspaceEnabled);
   // Home is the company home (Responsibilities when that experiment is on).
   // Coordinator has no Home tab; it gains one only while Responsibilities is home.
   const { path: homePath } = useCompanyHomePath();
@@ -78,7 +78,7 @@ export function MobileBottomNav({ visible }: MobileBottomNavProps) {
         : []),
       chatTab(unreadChats),
       { type: "link", to: "/issues", label: "Tasks", icon: CircleCheck },
-      { type: "link", to: "/decisions", label: "Inbox", icon: Inbox, badge: attentionCount },
+      { type: "link", to: "/mailboxes", label: "Mailbox", icon: Inbox, badge: myMailbox.count },
       { type: "action", label: "New task", icon: SquarePen, onClick: () => openNewIssue() },
     ] : !agentChatEnabled && !combinedInboxTasksEnabled ? [
       { type: "link", to: homePath, label: "Home", icon: House },
@@ -108,7 +108,7 @@ export function MobileBottomNav({ visible }: MobileBottomNavProps) {
         ? [{ type: "link", to: "/inbox", label: "Inbox", icon: Inbox, badge: inboxBadge.inbox } as MobileNavItem]
         : []),
     ],
-    [unreadChats, openNewIssue, inboxBadge.inbox, agentChatEnabled, combinedInboxTasksEnabled, coordinatorWorkspaceEnabled, attentionCount, homePath, responsibilitiesHome],
+    [unreadChats, openNewIssue, inboxBadge.inbox, agentChatEnabled, combinedInboxTasksEnabled, coordinatorWorkspaceEnabled, myMailbox.count, homePath, responsibilitiesHome],
   );
 
   return (

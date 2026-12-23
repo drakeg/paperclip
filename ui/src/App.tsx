@@ -110,6 +110,7 @@ const ExecutionWorkspaceDetail = lazy(() => import("./pages/ExecutionWorkspaceDe
 const Goals = lazy(() => import("./pages/Goals").then((module) => ({ default: module.Goals })));
 const Artifacts = lazy(() => import("./pages/Artifacts").then((module) => ({ default: module.Artifacts })));
 const GoalDetail = lazy(() => import("./pages/GoalDetail").then((module) => ({ default: module.GoalDetail })));
+const Memory = lazy(() => import("./pages/Memory").then((module) => ({ default: module.Memory })));
 const Mailboxes = lazy(() => import("./pages/Mailboxes").then((module) => ({ default: module.Mailboxes })));
 const Approvals = lazy(() => import("./pages/Approvals").then((module) => ({ default: module.Approvals })));
 const ApprovalDetail = lazy(() => import("./pages/ApprovalDetail").then((module) => ({ default: module.ApprovalDetail })));
@@ -406,6 +407,7 @@ function boardRoutes(streamlinedUiEnabled: boolean, combinedInboxTasksEnabled: b
       <Route path="artifacts" element={<Artifacts />} />
       <Route path="approvals" element={<Navigate to="/approvals/pending" replace />} />
       <Route path="mailbox" element={<Navigate to="/mailboxes" replace />} />
+      <Route path="memory" element={<Memory />} />
       <Route path="mailboxes" element={<Mailboxes />} />
       <Route path="mailboxes/:owner" element={<Mailboxes />} />
       <Route path="approvals/pending" element={<Approvals />} />
@@ -887,6 +889,10 @@ export function App() {
             </>
           ) : null}
           <Route path="decisions" element={<UnprefixedBoardRedirect />} />
+          <Route path="mailbox" element={<UnprefixedBoardRedirect />} />
+          <Route path="mailboxes" element={<UnprefixedBoardRedirect />} />
+          <Route path="mailboxes/:owner" element={<UnprefixedBoardRedirect />} />
+          <Route path="memory" element={<UnprefixedBoardRedirect />} />
           <Route path="u/:userSlug" element={<UnprefixedBoardRedirect />} />
           <Route path="skills/studio" element={<UnprefixedBoardRedirect />} />
           <Route path="skills/studio/new" element={<UnprefixedBoardRedirect />} />
