@@ -232,6 +232,35 @@ describe("docker-entrypoint.sh", () => {
     expect(calls).toContain("gosu node echo ENTRYPOINT-CMD-RAN");
   });
 
+  it("starts anyway when a read-only entry refuses chown, and does not record the marker", async () => {
+    installStubs({ uid: 0, gid: 0, homeMismatch: true });
+    writeStub("chown", `echo "chown $*" >> "${logFile}"; echo "chown: Read-only file system" >&2; exit 1`);
+    const home = mkdtempSync(join(tmpdir(), "entrypoint-home-"));
+    try {
+      const { stdout, calls } = await runEntrypoint({ PAPERCLIP_HOME: home });
+      expect(calls).toContain(`chown -R node:node ${home}`);
+      expect(stdout).toContain("could not be re-owned");
+      expect(stdout).toContain("ENTRYPOINT-CMD-RAN");
+      expect(existsSync(join(home, ".paperclip-ownership-verified"))).toBe(false);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it("stops with a clear error when chown fails and the app home is unusable", async () => {
+    installStubs({ uid: 0, gid: 0, homeMismatch: true });
+    writeStub("chown", "exit 1");
+    writeStub("gosu", `[ "$2" = "test" ] && exit 1; shift; exec "$@"`);
+    const home = mkdtempSync(join(tmpdir(), "entrypoint-home-"));
+    try {
+      await expect(runEntrypoint({ PAPERCLIP_HOME: home })).rejects.toMatchObject({
+        stdout: expect.stringContaining("is not writable by the node user"),
+      });
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
   it("repairs ownership on a GID-only remap (stale group on persisted descendants)", async () => {
     installStubs({ uid: 0, gid: 0, homeMismatch: true });
 

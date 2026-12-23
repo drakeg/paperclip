@@ -121,6 +121,7 @@ if [ -d "$home_dir" ]; then
     current_marker="$(cat "$ownership_marker" 2>/dev/null || true)"
     needs_repair=0
     probe_failed=0
+    repair_failed=0
     probe_ownership -maxdepth "$ownership_shallow_depth"
     if [ "$needs_repair" -eq 0 ] && [ "$current_marker" != "$expected_marker" ]; then
         log "full ownership probe of $home_dir (no current marker)"
@@ -132,14 +133,24 @@ if [ -d "$home_dir" ]; then
     if [ "$needs_repair" -eq 1 ]; then
         log "repairing ownership of $home_dir to node:node"
         repair_started=$(date +%s)
-        chown -R node:node "$home_dir"
-        log "ownership repair finished in $(( $(date +%s) - repair_started ))s"
+        # One entry that refuses chown (a read-only file or bind mount) must
+        # not stop the whole app from starting, and restarting on it forever.
+        # Start anyway when the app home itself is usable, and leave the
+        # marker unwritten so the next boot checks again.
+        if chown -R node:node "$home_dir"; then
+            log "ownership repair finished in $(( $(date +%s) - repair_started ))s"
+        elif gosu node test -w "$home_dir"; then
+            repair_failed=1
+            log "WARNING: some entries under $home_dir could not be re-owned (see the chown errors above); starting anyway"
+        else
+            log "ERROR: $home_dir is not writable by the node user and could not be repaired"
+            exit 1
+        fi
     fi
 
     # Record the marker only when the tree is known good: a successful
-    # recursive chown (set -e stops the script if it fails), or probes that
-    # all completed without a mismatch.
-    if [ "$current_marker" != "$expected_marker" ] && { [ "$needs_repair" -eq 1 ] || [ "$probe_failed" -eq 0 ]; }; then
+    # recursive chown, or probes that all completed without a mismatch.
+    if [ "$current_marker" != "$expected_marker" ] && [ "$repair_failed" -eq 0 ] && { [ "$needs_repair" -eq 1 ] || [ "$probe_failed" -eq 0 ]; }; then
         # Write as node so the marker itself never trips the shallow probe
         # (root-squashed network mounts included). Best effort: a read-only
         # home only costs a full probe on the next boot.
