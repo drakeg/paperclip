@@ -66,6 +66,7 @@ import { apiKeyBillingType } from "@paperclipai/adapter-utils/api-billing-type";
 import { prepareOpenCodeRuntimeConfig, prepareManagedOpenCodeRemoteHomes } from "./runtime-config.js";
 import { SANDBOX_INSTALL_COMMAND } from "../index.js";
 import { resolveOpenCodeSkillsHome } from "./skills.js";
+import { resolveLocalFirstRoute, withSerializedLocalInference } from "./local-first-routing.js";
 
 const __moduleDir = path.dirname(fileURLToPath(import.meta.url));
 
@@ -241,7 +242,10 @@ export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExec
       : DEFAULT_PAPERCLIP_AGENT_PROMPT_TEMPLATE,
   );
   const command = asString(config.command, "opencode");
-  const model = asString(config.model, "").trim();
+  const envConfig = parseObject(config.env);
+  const routingEnv = Object.fromEntries(Object.entries(envConfig).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
+  const route = resolveLocalFirstRoute(config, routingEnv);
+  const model = route.model;
   const variant = asString(config.variant, "").trim();
 
   const workspaceContext = parseObject(context.paperclipWorkspace);
@@ -273,11 +277,11 @@ export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExec
     );
   }
 
-  const envConfig = parseObject(config.env);
   const env: Record<string, string> = {
     ...buildPaperclipEnv(agent, ctx.agentIdentity),
     ...buildRuntimeToolsEnv(ctx.runtimeTools),
   };
+  if (!route.fallback && route.ollamaHost) env.OLLAMA_HOST = route.ollamaHost;
   env.PAPERCLIP_RUN_ID = runId;
   const wakeTaskId =
     (typeof context.taskId === "string" && context.taskId.trim().length > 0 && context.taskId.trim()) ||
@@ -328,6 +332,8 @@ export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExec
   // selection is already handled via the --model CLI flag.  Set after the
   // envConfig loop so user overrides cannot disable this guard.
   env.OPENCODE_DISABLE_PROJECT_CONFIG = "true";
+  if (route.fallback) await onLog("stderr", `[paperclip] Local-first fallback selected: ${route.reason}; using ${model}.\n`);
+  else if (config.localFirst === true || env.PAPERCLIP_LOCAL_FIRST === "1") await onLog("stderr", `[paperclip] Local-first route selected: ${route.reason}; using ${model}.\n`);
   if (authToken) {
     env.PAPERCLIP_API_KEY = authToken;
   }
@@ -676,7 +682,7 @@ export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExec
             costStatus: parsed.usageComplete || parsed.costUsd != null ? undefined : "unpriced",
             usageBasis: "per_run", provider, biller: resolveOpenCodeBiller(accountingEnv, provider), billingType: apiKeyBillingType(provider, accountingEnv), model, complete: false };
         });
-        const proc = await runAdapterExecutionTargetProcess(runId, runtimeExecutionTarget, command, args, {
+        const proc = await withSerializedLocalInference(() => runAdapterExecutionTargetProcess(runId, runtimeExecutionTarget, command, args, {
           onProcessStopped: providerStop.beginInvocation(),
           // Keep a long sandbox run off the synchronous command HTTP request.
           // Probes and preparation keep their existing execution paths.
@@ -692,7 +698,7 @@ export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExec
           onLog: accountingLog,
           runLogTail: paperclipBridge?.runLogTail,
           settleRunDisposition: paperclipBridge?.settleRunDisposition,
-        });
+        }));
         // Parse any unterminated final record before deciding whether its usage
         // is complete. A clean exit alone cannot turn absent counters into zero.
         await accountingLog.flush();
