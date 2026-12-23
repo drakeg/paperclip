@@ -2,9 +2,10 @@ import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
 import type { Db } from "@paperclipai/db";
 import { agents, companies, projects } from "@paperclipai/db";
-import type { CompanyMemoryItem, CompanyMemoryOverview, CompanyMemoryPage, CompanyMemorySpace } from "@paperclipai/shared";
+import type { CompanyMemoryInsights, CompanyMemoryItem, CompanyMemoryOverview, CompanyMemoryPage, CompanyMemorySpace } from "@paperclipai/shared";
 import { HttpError, notFound, unprocessable } from "../errors.js";
 import { logger } from "../middleware/logger.js";
+import { buildMemoryInsights, splitTopics, type InsightSource } from "./company-memory-insights.js";
 
 /**
  * Paperclip's view of a local Hindsight service. Hindsight has no accounts, so
@@ -23,6 +24,12 @@ export type MemoryReader = { kind: "board" } | { kind: "agent"; agentId: string 
 
 export function memoryServiceUrl(env: NodeJS.ProcessEnv = process.env): string | null {
   return env.PAPERCLIP_MEMORY_URL?.trim().replace(/\/+$/, "") || null;
+}
+
+/** Only a web address may become a link on the page. */
+export function memoryConsoleUrl(env: NodeJS.ProcessEnv = process.env): string | null {
+  const value = env.PAPERCLIP_MEMORY_CONSOLE_URL?.trim();
+  return value && /^https?:\/\//i.test(value) ? value : null;
 }
 
 /** People read everything. Agents read shared spaces and their own, not another agent's. */
@@ -95,21 +102,37 @@ export function companyMemoryService(db: Db, baseUrl: string | null = memoryServ
     return scope;
   }
 
-  // Hindsight appends the names it recognised to each fact. They only repeat the sentence.
-  const clean = (text: string) => text.replace(/\s*\|\s*Involving:[^|]*$/, "").trim();
+  // Hindsight appends the names and the date it recognised to each fact. The page shows both itself.
+  const clean = (text: string) => text.replace(/(?:\s*\|\s*(?:Involving|When):[^|]*)+$/, "").trim();
   const memory = ({ space }: Scope, fact: Fact): CompanyMemoryItem => ({ id: fact.id, spaceId: space.id, spaceName: space.name,
     kind: "memory", text: clean(fact.text), savedAt: fact.mentioned_at ?? fact.date ?? null });
 
   return {
     async overview(companyId: string, reader: MemoryReader): Promise<CompanyMemoryOverview> {
-      if (!baseUrl) return { configured: false, available: false, spaces: [] };
+      if (!baseUrl) return { configured: false, available: false, consoleUrl: null, spaces: [] };
       try {
         const all = await scopes(companyId);
-        return { configured: true, available: true, spaces: all.map(({ space }) => space).filter(({ id }) => canReadMemorySpace(reader, id)) };
+        return { configured: true, available: true, consoleUrl: reader.kind === "board" ? memoryConsoleUrl() : null, spaces: all.map(({ space }) => space).filter(({ id }) => canReadMemorySpace(reader, id)) };
       } catch (error) {
-        if (error instanceof HttpError && (error.status === 502 || error.status === 503)) return { configured: true, available: false, spaces: [] };
+        if (error instanceof HttpError && (error.status === 502 || error.status === 503)) return { configured: true, available: false, consoleUrl: null, spaces: [] };
         throw error;
       }
+    },
+
+    /** One read per space that holds something. A space that fails is left out rather than failing the page. */
+    async insights(companyId: string, reader: MemoryReader): Promise<CompanyMemoryInsights> {
+      const targets = (await scopes(companyId)).filter(({ space, exists }) => exists && space.count > 0 && canReadMemorySpace(reader, space.id));
+      const settled = await Promise.allSettled(targets.map(async (scope): Promise<InsightSource> => {
+        const bank = encodeURIComponent(scope.bank);
+        if (scope.space.kind === "knowledge") {
+          const { documents } = await call<{ documents: { document_id: string; filename: string | null }[] }>(`/knowledge-banks/${bank}/documents`);
+          return { space: scope.space, memories: [], documents: documents.slice(0, PAGE).map((document) => ({ id: document.document_id, name: document.filename ?? "Untitled document" })) };
+        }
+        const { items } = await call<{ items: (Fact & { entities?: string | null })[] }>(`/banks/${bank}/memories/list?state=valid&limit=200&offset=0`);
+        return { space: scope.space, documents: [], memories: items.map((fact) => ({ item: memory(scope, fact), topics: splitTopics(fact.entities) })) };
+      }));
+      if (targets.length > 0 && settled.every((result) => result.status === "rejected")) throw new HttpError(503, "The memory service is not answering");
+      return buildMemoryInsights(settled.flatMap((result) => result.status === "fulfilled" ? [result.value] : []));
     },
 
     async list(companyId: string, spaceId: string, offset: number): Promise<CompanyMemoryPage> {

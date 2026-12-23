@@ -17,6 +17,8 @@ export interface CompanyMemoryOverview {
   configured: boolean;
   /** False when the memory service does not answer. */
   available: boolean;
+  /** Address of the memory service's own console, when an admin set PAPERCLIP_MEMORY_CONSOLE_URL. */
+  consoleUrl: string | null;
   spaces: CompanyMemorySpace[];
 }
 
@@ -32,4 +34,28 @@ export interface CompanyMemoryItem {
 export interface CompanyMemoryPage {
   items: CompanyMemoryItem[];
   total: number;
+}
+
+export interface CompanyMemoryMapNode {
+  id: string;
+  kind: CompanyMemorySpaceKind | "topic" | "document";
+  label: string;
+  /** Memories behind the node. */
+  size: number;
+  /** The space to open for a space or document node. */
+  spaceId: string | null;
+}
+
+export interface CompanyMemoryMapEdge {
+  from: string;
+  to: string;
+  weight: number;
+}
+
+export interface CompanyMemoryInsights {
+  /** Memories saved per day, oldest first, with empty days. */
+  days: { date: string; memories: number }[];
+  recent: CompanyMemoryItem[];
+  topics: { name: string; count: number; spaces: number }[];
+  map: { nodes: CompanyMemoryMapNode[]; edges: CompanyMemoryMapEdge[]; hiddenTopics: number };
 }

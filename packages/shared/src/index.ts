@@ -3258,5 +3258,5 @@ export * from "./oauth-code-input.js";
 export * from "./types/records.js";
 export * from "./validators/records.js";
 export * from "./records-schema.js";
-export type { CompanyMemoryItem, CompanyMemoryOverview, CompanyMemoryPage, CompanyMemorySpace, CompanyMemorySpaceKind } from "./types/company-memory.js";
+export type { CompanyMemoryInsights, CompanyMemoryItem, CompanyMemoryMapEdge, CompanyMemoryMapNode, CompanyMemoryOverview, CompanyMemoryPage, CompanyMemorySpace, CompanyMemorySpaceKind } from "./types/company-memory.js";
 export { MAILBOX_BOXES, UNADDRESSED_MAILBOX, type MailboxBox, type MailboxItem, type MailboxPage, type MailboxSummary } from "./types/mailbox.js";

@@ -3916,6 +3916,15 @@ registry.registerPath({
 
 registry.registerPath({
   method: "get",
+  path: "/api/companies/{companyId}/memory/insights",
+  tags: ["memory"],
+  summary: "Summarize readable memory: activity, topics and a map of how they connect",
+  request: { params: memoryCompanyParams },
+  responses: { 200: r.ok(), 401: r.unauthorized, 403: r.forbidden },
+});
+
+registry.registerPath({
+  method: "get",
   path: "/api/companies/{companyId}/memory/items",
   tags: ["memory"],
   summary: "List what is saved in one memory space",

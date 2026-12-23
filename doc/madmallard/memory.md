@@ -18,8 +18,12 @@ Set `PAPERCLIP_MEMORY_URL` to the Hindsight API address, for example `http://hos
 - Text that looks like a password or key is refused.
 - Forget marks a memory invalid. Hindsight stops using it but keeps its history.
 
-## Dashboard sprint
+## The page
 
-The Memory page includes a Hindsight overview, live fact and document totals, passage counts when supplied by the API, and a selectable knowledge distribution chart. Open Hindsight links to the local native console on port 9999. This link assumes the browser runs on the Hindsight host; remote users need a separately authorized private connection. Existing company and agent access rules are unchanged. No new polling or dependencies.
+- **Overview**: totals, memories saved per day, who remembers what, document collections, the latest memories and common topics.
+- **Map**: each agent, project and document collection, joined by the topics they share. Click a topic to search for it, or a space to open it.
+- **Browse**: read, add and forget memories.
 
-Next sprint: configurable native console URL, plugin catalog entry, scoped entity graph and ingestion/recall analytics. Do not expose the unauthenticated Hindsight service publicly.
+The charts and map come from one Paperclip endpoint, `GET /api/companies/{companyId}/memory/insights`, which follows the same access rules as the rest of memory. The browser never talks to Hindsight.
+
+Set `PAPERCLIP_MEMORY_CONSOLE_URL`, for example `http://localhost:9999`, to show an **Open Hindsight** button. It opens in the person's browser, so use an address that works from there. Do not expose the unauthenticated Hindsight service publicly.
