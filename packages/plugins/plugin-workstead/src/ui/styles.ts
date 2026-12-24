@@ -22,7 +22,7 @@ export const styles = `
 .mma-tabs button{background:none;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;padding:8px 0;font-weight:500;color:var(--muted-foreground)}
 .mma-tabs button[aria-selected=true]{color:var(--foreground);border-color:var(--foreground)}
 .mma-card{border:1px solid var(--border);border-radius:12px;background:var(--card);padding:20px;display:flex;flex-direction:column;gap:14px;min-width:0}
-.mma-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:16px}.mma-tiles .mma-card{gap:2px}
+.mma-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:16px}.mma-tiles .mma-card{gap:2px}
 .mma-number{font-size:30px;font-weight:600;line-height:1.2}
 .mma-pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:16px}
 .mma-lines>li{padding:12px 0;border-top:1px solid var(--border)}.mma-lines>li:first-child{border-top:0;padding-top:0}
