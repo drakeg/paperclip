@@ -6,7 +6,7 @@ describe("pluginPageLinks", () => {
     const links = pluginPageLinks([
       { type: "sidebar", pluginKey: "a", displayName: "Alpha" }, { type: "page", pluginKey: "a", displayName: "Alpha page", routePath: "alpha" },
       { type: "sidebar", pluginKey: "no-page", displayName: "Nowhere" }, { type: "page", pluginKey: "no-link", displayName: "Hidden", routePath: "hidden" },
-    ]);
-    expect(links.map(({ to, label }) => [to, label])).toEqual([["/alpha", "Alpha"]]);
+    ], "MAD");
+    expect(links.map(({ to, label }) => [to, label])).toEqual([["/MAD/alpha", "Alpha"]]);
   });
 });
