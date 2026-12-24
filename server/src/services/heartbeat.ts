@@ -2025,6 +2025,7 @@ export function heartbeatService(
     }
 
     let legacyAdapterEntered = false;
+    let legacyAdapterNeverStarted = false;
     let legacyLocalAdapterEntered = false;
     let legacyPreparationFailedBeforeDispatch = false;
     let persistUsageCaptureFailure: (() => Promise<void>) | undefined;
@@ -3846,6 +3847,7 @@ export function heartbeatService(
                 adapterType: adapter.type, executionTargetKind: executionTarget?.kind,
               });
             },
+            onLegacyAdapterNeverStarted: () => { legacyAdapterNeverStarted = true; },
             onNativeWorkspaceFinalizeScheduled: () => { nativeWorkspaceFinalizeScheduled = true; },
             onNativeSessionResumeScheduled: () => { nativeSessionResumeScheduled = true; },
             onNativeOwnershipHeld: () => { nativeOwnershipHeld = true; },
@@ -4391,7 +4393,8 @@ export function heartbeatService(
         }
         if (latestRun?.status === "cancelled" && latestRun.runtimeMode === "legacy") {
           const settled = await settleCancelledLegacyPreparation(db, { run: latestRun,
-            providerDispatchStarted: legacyAdapterEntered || nativeDispatchStarted || nativeOwnershipHeld,
+            providerDispatchStarted: (legacyAdapterEntered && !legacyAdapterNeverStarted) || nativeDispatchStarted || nativeOwnershipHeld,
+            adapterNeverStarted: legacyAdapterNeverStarted,
           });
           latestRun = settled ?? latestRun;
           // A pause may already have been released while this Stop unwound.

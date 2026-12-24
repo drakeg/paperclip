@@ -69,6 +69,24 @@ describe("OpenCode timeout reporting", () => {
     expect(mocks.stop).toHaveBeenCalledTimes(remote ? 1 : 0);
   });
 
+  it("leaves no trace of provider work when stopped while another run holds the local model", async () => {
+    let finishFirst!: (value: RunProcessResult) => void;
+    mocks.process.mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve; }));
+    const first = execute(context(0, false));
+    await vi.waitFor(() => expect(mocks.process).toHaveBeenCalledTimes(1));
+    const stop = new AbortController();
+    const onMeta = vi.fn(async () => {});
+    const waiting = execute({ ...context(0, false), runId: "run-waiting", signal: stop.signal, onMeta });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    stop.abort();
+    expect(await waiting).toMatchObject({ errorCode: "cancelled", exitCode: null, timedOut: false,
+      executionRecovery: { kind: "bootstrap", providerWorkStarted: false } });
+    expect(onMeta).not.toHaveBeenCalled();
+    finishFirst({ ...failed, timedOut: false, exitCode: 0 });
+    await first;
+    expect(mocks.process).toHaveBeenCalledTimes(1);
+  });
+
   it.each([0, 7])("retains output and completion semantics for a non-timeout exit %s", async (exitCode) => {
     mocks.process.mockResolvedValue({ ...failed, timedOut: false, exitCode, stderr: "fixture failure" });
     const result = await execute(context(0));

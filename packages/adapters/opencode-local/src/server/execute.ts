@@ -66,7 +66,7 @@ import { apiKeyBillingType } from "@paperclipai/adapter-utils/api-billing-type";
 import { prepareOpenCodeRuntimeConfig, prepareManagedOpenCodeRemoteHomes } from "./runtime-config.js";
 import { SANDBOX_INSTALL_COMMAND } from "../index.js";
 import { resolveOpenCodeSkillsHome } from "./skills.js";
-import { resolveLocalFirstRoute, withSerializedLocalInference } from "./local-first-routing.js";
+import { LocalInferenceCancelledError, resolveLocalFirstRoute, stopLocalProcessOnAbort, withSerializedLocalInference } from "./local-first-routing.js";
 
 const __moduleDir = path.dirname(fileURLToPath(import.meta.url));
 
@@ -228,6 +228,7 @@ async function buildOpenCodeSkillsDir(config: Record<string, unknown>): Promise<
 
 export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExecutionResult> {
   const providerStop = createProviderStoppedBoundary(ctx.onProviderStopped);
+  let processMayHaveStarted = false;
   const { runId, agent, runtime, config, context, onLog, onMeta, onSpawn, authToken } = ctx;
   const executionTarget = readAdapterExecutionTarget({
     executionTarget: ctx.executionTarget,
@@ -658,20 +659,6 @@ export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExec
           basePrompt,
         ]);
         const args = buildArgs(resumeSessionId);
-        if (onMeta) {
-          await onMeta({
-            adapterType: "opencode_local",
-            command: resolvedCommand,
-            cwd: effectiveExecutionCwd,
-            commandNotes,
-            commandArgs: [...args, `<stdin prompt ${prompt.length} chars>`],
-            env: loggedEnv,
-            prompt,
-            promptMetrics: { ...promptMetrics, promptChars: prompt.length },
-            context,
-          });
-        }
-
         const consumeAccounting = createOpenCodeJsonlParser();
         let hasAccounting = false;
         const accountingLog = createUsageCheckpointLog(onLog, ctx.onUsage ?? (async () => {}), stdout => {
@@ -682,23 +669,46 @@ export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExec
             costStatus: parsed.usageComplete || parsed.costUsd != null ? undefined : "unpriced",
             usageBasis: "per_run", provider, biller: resolveOpenCodeBiller(accountingEnv, provider), billingType: apiKeyBillingType(provider, accountingEnv), model, complete: false };
         });
-        const proc = await withSerializedLocalInference(() => runAdapterExecutionTargetProcess(runId, runtimeExecutionTarget, command, args, {
-          onProcessStopped: providerStop.beginInvocation(),
-          // Keep a long sandbox run off the synchronous command HTTP request.
-          // Probes and preparation keep their existing execution paths.
-          ...(runtimeExecutionTarget?.kind === "remote" && runtimeExecutionTarget.transport === "sandbox"
-            && runtimeExecutionTarget.providerKey === "daytona" ? { useSession: true } : {}),
-          cwd,
-          env: preparedRuntimeConfig.env,
-          stdin: prompt,
-          timeoutSec,
-          graceSec,
-          onSpawn,
-          onRuntimeProgress: ctx.onRuntimeProgress,
-          onLog: accountingLog,
-          runLogTail: paperclipBridge?.runLogTail,
-          settleRunDisposition: paperclipBridge?.settleRunDisposition,
-        }));
+        const stopOnAbort = stopLocalProcessOnAbort(executionTargetIsRemote ? undefined : ctx.signal, Math.max(1, graceSec) * 1000);
+        const proc = await withSerializedLocalInference(async () => {
+          // The invocation is recorded only when this run's turn comes. A run
+          // stopped while it waits must leave no evidence of provider work.
+          processMayHaveStarted = true;
+          if (onMeta) {
+            await onMeta({
+              adapterType: "opencode_local",
+              command: resolvedCommand,
+              cwd: effectiveExecutionCwd,
+              commandNotes,
+              commandArgs: [...args, `<stdin prompt ${prompt.length} chars>`],
+              env: loggedEnv,
+              prompt,
+              promptMetrics: { ...promptMetrics, promptChars: prompt.length },
+              context,
+            });
+          }
+          if (ctx.signal?.aborted) throw new LocalInferenceCancelledError();
+          return runAdapterExecutionTargetProcess(runId, runtimeExecutionTarget, command, args, {
+            onProcessStopped: providerStop.beginInvocation(),
+            // Keep a long sandbox run off the synchronous command HTTP request.
+            // Probes and preparation keep their existing execution paths.
+            ...(runtimeExecutionTarget?.kind === "remote" && runtimeExecutionTarget.transport === "sandbox"
+              && runtimeExecutionTarget.providerKey === "daytona" ? { useSession: true } : {}),
+            cwd,
+            env: preparedRuntimeConfig.env,
+            stdin: prompt,
+            timeoutSec,
+            graceSec,
+            onSpawn: async (meta) => {
+              if (!executionTargetIsRemote) stopOnAbort.spawned(meta);
+              await onSpawn?.(meta);
+            },
+            onRuntimeProgress: ctx.onRuntimeProgress,
+            onLog: accountingLog,
+            runLogTail: paperclipBridge?.runLogTail,
+            settleRunDisposition: paperclipBridge?.settleRunDisposition,
+          });
+        }, ctx.signal).finally(() => stopOnAbort.settle());
         // Parse any unterminated final record before deciding whether its usage
         // is complete. A clean exit alone cannot turn absent counters into zero.
         await accountingLog.flush();
@@ -829,6 +839,17 @@ export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExec
       }
 
       return toResult(initial);
+    } catch (error) {
+      if (!(error instanceof LocalInferenceCancelledError)) throw error;
+      return {
+        exitCode: null,
+        signal: null,
+        timedOut: false,
+        errorCode: "cancelled",
+        errorMessage: error.message,
+        // An earlier attempt in this run may have worked; claim only what holds.
+        ...(processMayHaveStarted ? {} : { executionRecovery: { kind: "bootstrap" as const, providerWorkStarted: false } }),
+      };
     } finally {
       try {
         await providerStop.collectBeforeRestore();

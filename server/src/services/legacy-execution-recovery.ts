@@ -479,7 +479,7 @@ export async function recordInterruptedPreparationContinuation(db: Db, run: Pick
  * retained execution reference must agree; otherwise the hold stays in force.
  */
 export async function settleCancelledLegacyPreparation(
-  db: Db, input: { run: Run; providerDispatchStarted: boolean },
+  db: Db, input: { run: Run; providerDispatchStarted: boolean; adapterNeverStarted?: boolean },
 ): Promise<Run | null> {
   if (input.providerDispatchStarted || input.run.runtimeMode !== "legacy" || input.run.status !== "cancelled") return null;
   const issueId = input.run.issueId ?? input.run.contextSnapshot?.issueId;
@@ -489,9 +489,11 @@ export async function settleCancelledLegacyPreparation(
       .where(and(eq(issues.id, issueId), eq(issues.companyId, input.run.companyId))).for("update");
     // The dispatch gate writes this marker under the same run lock before
     // calling the adapter. A prior owner's local flag cannot disprove handoff.
+    // Only the adapter itself can, by returning before it launched anything;
+    // the process, event, and lease checks below must still agree.
     const [run] = await tx.select().from(heartbeatRuns)
       .where(and(eq(heartbeatRuns.id, input.run.id), eq(heartbeatRuns.companyId, input.run.companyId),
-        sql`${heartbeatRuns.usageJson}#>'{budgetDispatch,handedOffAt}' is null`)).for("update");
+        input.adapterNeverStarted ? undefined : sql`${heartbeatRuns.usageJson}#>'{budgetDispatch,handedOffAt}' is null`)).for("update");
     const recovery = run?.resultJson?.executionRecovery as Record<string, unknown> | undefined;
     // Only a requested Stop qualifies, and only while it is still classified as
     // an unknown outcome: existing wait or bootstrap receipts already decide it.
