@@ -1,5 +1,7 @@
 # Memory
 
+The same page is also an installable app, [Hindsight Memory](../../packages/plugins/plugin-hindsight/README.md), that works in any Paperclip and is set up from its own settings. Once it is installed, the sidebar shows the app instead of this built-in page.
+
 The Memory page (`/memory`) shows what a Hindsight service remembers for the company, and lets people search, add and forget memories.
 
 Set `PAPERCLIP_MEMORY_URL` to the Hindsight API address, for example `http://host.docker.internal:8888`. Without it the page says memory isn't set up, and nothing else changes.
