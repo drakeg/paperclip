@@ -238,6 +238,8 @@ export interface HeartbeatRuntimeExecutionInput {
     onNativeDispatchStarted: () => void;
     onTaskSessionPublicationReady: (context: NativeTaskSessionPublicationContext | undefined) => void;
     onLegacyAdapterEntered: () => void;
+    /** A stopped adapter returned its own proof that it launched nothing. */
+    onLegacyAdapterNeverStarted: () => void;
     onWorkspaceRestoreFailure: (evidence: Record<string, unknown>) => void;
     onProviderResourceDisposition: (disposition: ProviderResourceDisposition) => void;
     onNativeWorkspaceFinalizeScheduled: () => void;
@@ -1012,6 +1014,9 @@ export async function executeHeartbeatRuntime(db: Db, input: HeartbeatRuntimeExe
       adapterResult = await guardedDispatch.resultPromise;
     }
     adapterResult = identityRedactor.redact(adapterResult);
+    if (run.runtimeMode === "legacy" && executionControl.controller.signal.aborted
+        && adapterResult.executionRecovery?.kind === "bootstrap" && adapterResult.executionRecovery.providerWorkStarted === false)
+      input.effects.onLegacyAdapterNeverStarted();
     if (run.runtimeMode === "legacy" && hasWorkspaceRestoreFailure(adapterResult.resultJson)
         && executionTarget?.kind === "remote" && executionTarget.transport === "sandbox") {
       const requiredWorkspaceRestoreEvidence = {

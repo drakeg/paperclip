@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
-import { agents, applyPendingMigrations, closeRegisteredClients, companies, createDb, environmentLeases, heartbeatRunEvents, heartbeatRuns, issues, nativeRunFinalizations, type Db } from "@paperclipai/db";
+import { agents, applyPendingMigrations, closeRegisteredClients, companies, createDb, environmentLeases, heartbeatRunEvents, heartbeatRuns, issueRecoveryActions, issues, nativeRunFinalizations, type Db } from "@paperclipai/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { getEmbeddedPostgresTestSupport, startEmbeddedPostgresTestDatabase } from "../../../__tests__/helpers/embedded-postgres.js";
 import { resolveExternalTestDatabaseUrl } from "../../../__tests__/helpers/external-test-database.js";
@@ -8,7 +8,8 @@ import { createAgentLifecycle, configureAgentLifecycle } from "../../../services
 import { createLifecycleDriver } from "../../../services/agent-lifecycle-driver.js";
 import { agentExecutionsHaveStopped, agentExecutionStopBlocker } from "../../../services/agent-execution-stop.js";
 import { canRetryStoppedRun } from "../../../services/cancelled-native-startup.js";
-import { legacyExecutionNeedsReconciliation } from "../../../services/legacy-execution-recovery.js";
+import { legacyExecutionNeedsReconciliation, legacyExecutionNeedsReconciliationWithEvidence, settleCancelledLegacyPreparation } from "../../../services/legacy-execution-recovery.js";
+import { getExecutionBlocker } from "../../../services/execution-blocker.js";
 import { legacyControllerBootId } from "../../../services/legacy-controller-lease.js";
 import { PROCESS_START_REQUESTED } from "../../../services/native-local-process-stop.js";
 import { remoteTerminationReceipt } from "../../../services/remote-execution-termination.js";
@@ -130,6 +131,54 @@ const support = external ? { supported: true } : await getEmbeddedPostgresTestSu
       remoteTerminationReceipt(lease, { providerLeaseId: lease.providerLeaseId, state: "stopped" }) } }).where(eq(environmentLeases.id, lease.id));
     expect(await canRetryStoppedRun(db, run)).toBe(true);
     expect(await agentExecutionsHaveStopped(db, [agent.id])).toBe(true);
+  });
+
+  describe("a run cancelled because its agent was paused", () => {
+    async function pausedFixture(claimed: boolean) {
+      const { agent, run } = await fixture("agent_paused", "settled");
+      const [issue] = await db.insert(issues).values({ companyId: run.companyId, title: "Paused work", status: "in_progress",
+        assigneeAgentId: agent.id }).returning();
+      const [paused] = await db.update(heartbeatRuns).set({ issueId: issue.id, contextSnapshot: { issueId: issue.id },
+        runnerProfileJson: claimed ? { adapterDispatch: { adapterType: "opencode_local" } } : null,
+        resultJson: { cancellation: run.resultJson!.cancellation },
+        ...(claimed ? { usageJson: { budgetDispatch: { handedOffAt: "2000-01-01T00:00:00Z" } } }
+          : { startedAt: null, executionStage: null, controllerBootId: null, controllerLeaseExpiresAt: null }),
+      }).where(eq(heartbeatRuns.id, run.id)).returning();
+      const [hold] = await db.insert(issueRecoveryActions).values({ companyId: run.companyId, sourceIssueId: issue.id,
+        kind: "active_run_watchdog", cause: "legacy_execution_requires_reconciliation", status: "active", ownerType: "board",
+        fingerprint: `legacy-execution:${run.id}`, evidence: { runId: run.id }, nextAction: "Inspect the run" }).returning();
+      return { agent, issue, run: paused, hold };
+    }
+
+    it("does not hold the task when the run was still queued", async () => {
+      const { run, issue } = await pausedFixture(false);
+      expect(await legacyExecutionNeedsReconciliationWithEvidence(db, run)).toBe(false);
+      expect(await getExecutionBlocker(db, run.companyId, issue.id)).toBeNull();
+    });
+
+    it("still holds the task when the queued run recorded provider work", async () => {
+      const { agent, run, issue } = await pausedFixture(false);
+      await db.insert(heartbeatRunEvents).values({ companyId: run.companyId, agentId: agent.id, runId: run.id, seq: 1, eventType: "adapter.invoke" });
+      expect(await legacyExecutionNeedsReconciliationWithEvidence(db, run)).toBe(true);
+      expect(await getExecutionBlocker(db, run.companyId, issue.id)).not.toBeNull();
+    });
+
+    it("releases the task when the adapter proves it launched nothing", async () => {
+      const { agent, run, issue } = await pausedFixture(true);
+      // Without the adapter's own proof the recorded handoff keeps the hold.
+      expect(await settleCancelledLegacyPreparation(db, { run, providerDispatchStarted: false })).toBeNull();
+      const settled = await settleCancelledLegacyPreparation(db, { run, providerDispatchStarted: false, adapterNeverStarted: true });
+      expect(settled?.resultJson).toMatchObject({ executionRecovery: { kind: "bootstrap", providerWorkStarted: false } });
+      await db.update(heartbeatRuns).set({ controllerLeaseExpiresAt: null }).where(eq(heartbeatRuns.id, run.id));
+      expect(await getExecutionBlocker(db, run.companyId, issue.id)).toBeNull();
+      expect(await agentExecutionStopBlocker(db, [agent.id])).toBeNull();
+    });
+
+    it.each([{ processPid: 999_999 }, { sessionIdAfter: "provider-session" }])("ignores that proof when the run disagrees: %j", async patch => {
+      const { run } = await pausedFixture(true);
+      await db.update(heartbeatRuns).set(patch).where(eq(heartbeatRuns.id, run.id));
+      expect(await settleCancelledLegacyPreparation(db, { run, providerDispatchStarted: false, adapterNeverStarted: true })).toBeNull();
+    });
   });
 
   describe("a run cancelled before launch, such as by reassignment", () => {

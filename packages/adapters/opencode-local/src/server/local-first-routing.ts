@@ -23,11 +23,65 @@ export function resolveLocalFirstRoute(config: Record<string, unknown>, env: Rec
   throw new Error("Local-first routing requires PAPERCLIP_OLLAMA_VERIFIED=1 and a valid Ollama model; no fallback is configured.");
 }
 
-/** Serialize generations because shared local Ollama daemons are memory-bound. */
-export async function withSerializedLocalInference<T>(work: () => Promise<T>): Promise<T> {
+/** The run was stopped before its turn came, so `work` was never called. */
+export class LocalInferenceCancelledError extends Error {
+  constructor() {
+    super("Run stopped while waiting for its turn on the local model");
+    this.name = "LocalInferenceCancelledError";
+  }
+}
+
+/** Serialize generations because shared local Ollama daemons are memory-bound.
+ * A run stopped while it waits leaves at once and never starts its work. Its
+ * place in line still follows the run ahead, so two never overlap. */
+export async function withSerializedLocalInference<T>(work: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (signal?.aborted) throw new LocalInferenceCancelledError();
   const previous = inferenceTail;
   let release!: () => void;
   inferenceTail = new Promise<void>((resolve) => { release = resolve; });
-  await previous;
+  let onAbort: (() => void) | undefined;
+  try {
+    await (signal ? Promise.race([previous, new Promise<void>((resolve) => {
+      onAbort = resolve;
+      signal.addEventListener("abort", onAbort, { once: true });
+    })]) : previous);
+  } finally {
+    if (onAbort) signal?.removeEventListener("abort", onAbort);
+  }
+  if (signal?.aborted) {
+    void previous.then(release);
+    throw new LocalInferenceCancelledError();
+  }
   try { return await work(); } finally { release(); }
+}
+
+/** Close the gap between the last stop check and the spawn: a Stop that found
+ * no process to end must still end the one that was just starting. */
+export function stopLocalProcessOnAbort(signal: AbortSignal | undefined, graceMs: number) {
+  let target: number | null = null;
+  let stopped = false;
+  let killTimer: NodeJS.Timeout | undefined;
+  const send = (name: NodeJS.Signals) => {
+    try { process.kill(target!, name); } catch { /* It already exited. */ }
+  };
+  const stop = () => {
+    if (!signal?.aborted || target === null || stopped) return;
+    stopped = true;
+    send("SIGTERM");
+    killTimer = setTimeout(() => send("SIGKILL"), graceMs);
+    killTimer.unref();
+  };
+  signal?.addEventListener("abort", stop, { once: true });
+  return {
+    spawned(meta: { pid: number; processGroupId?: number | null }) {
+      target = meta.processGroupId && meta.processGroupId > 1 ? -meta.processGroupId : meta.pid;
+      stop();
+    },
+    /** Call once the process has closed; its ID may be reused after that. */
+    settle() {
+      signal?.removeEventListener("abort", stop);
+      if (killTimer) clearTimeout(killTimer);
+      target = null;
+    },
+  };
 }

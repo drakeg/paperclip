@@ -34,13 +34,14 @@ export function agentDirectoryPreparationWaitPredicate() {
 }
 
 /** The control plane cancels a run that is still waiting, for example a
- * scheduled retry superseded by a task change. This row check only selects a
+ * scheduled retry superseded by a task change, or any run waiting when its
+ * agent was paused. This row check only selects a
  * candidate cheaply; `unclaimedControlPlaneCancellationPredicate` (with the
  * chain rule) plus `noRetainedExecutionPredicate` is the proof. */
 export function isUnclaimedControlPlaneCancellationCandidate(run: Pick<typeof heartbeatRuns.$inferSelect,
   "runtimeMode" | "status" | "errorCode" | "resultJson">): boolean {
   const cancellation = readRunCancellation(run.resultJson);
-  return run.runtimeMode === "legacy" && run.status === "cancelled" && run.errorCode === "cancelled" &&
+  return run.runtimeMode === "legacy" && run.status === "cancelled" && ["cancelled", "agent_paused"].includes(run.errorCode ?? "") &&
     cancellation?.source === "control_plane" && cancellation.expected && cancellation.initiator.type === "system";
 }
 
@@ -82,7 +83,7 @@ export function effectiveReconciliationHoldPredicate() {
 /** SQL proof for `isUnclaimedControlPlaneCancellationCandidate`. Callers add
  * `noRetainedExecutionPredicate` for the run's own execution evidence. */
 export function unclaimedControlPlaneCancellationPredicate() {
-  return sql`(${heartbeatRuns.errorCode} = 'cancelled'
+  return sql`(${heartbeatRuns.errorCode} in ('cancelled', 'agent_paused')
     and ${heartbeatRuns.resultJson}#>>'{cancellation,source}' = 'control_plane'
     and ${heartbeatRuns.resultJson}#>'{cancellation,expected}' = 'true'::jsonb
     and ${heartbeatRuns.resultJson}#>>'{cancellation,initiator,type}' = 'system'
