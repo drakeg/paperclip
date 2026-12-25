@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { createTestHarness } from "@paperclipai/plugin-sdk/testing";
 import { pluginManifestV1Schema } from "@paperclipai/shared";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -40,10 +41,10 @@ describe("Workstead app", () => {
     expect(await harness.getData("overview", { companyId })).toMatchObject({ available: true, openUrl: "http://work.test:8094", space: "Studio", projects: [{ name: "Website" }] });
     expect(calls[0]!.headers.get("authorization")).toBe("Bearer ws_test");
     fail = 401;
-    expect(await harness.getData("overview", { companyId })).toMatchObject({ available: false, reason: expect.stringContaining("refused the token") });
+    expect(await harness.getData("overview", { companyId })).toMatchObject({ available: false, reason: expect.stringContaining("Connect again"), needsConnect: true, address: "http://work.test:8094" });
     fail = 404;
     expect(await harness.getData("overview", { companyId })).toMatchObject({ available: false, reason: expect.stringContaining("too old") });
-    expect(await (await start({})).harness.getData("overview", { companyId })).toMatchObject({ configured: false });
+    expect(await (await start({})).harness.getData("overview", { companyId })).toMatchObject({ configured: false, needsConnect: true });
   });
 
   it("reads every page of tickets and leaves closed ones out for agents", async () => {
@@ -84,9 +85,31 @@ describe("Workstead app", () => {
   it("tests the connection before saving settings", async () => {
     const { plugin } = await start(), check = plugin.definition.onValidateConfig!;
     expect(await check({ worksteadUrl: "nope", apiToken: secret })).toMatchObject({ ok: false });
-    expect(await check({ worksteadUrl: "http://work.test" })).toMatchObject({ ok: false });
     fail = 401; expect(await check({ worksteadUrl: "http://work.test", apiToken: secret })).toMatchObject({ ok: true });
     fail = 302; expect(await check({ worksteadUrl: "http://work.test", apiToken: secret })).toMatchObject({ ok: false, errors: [expect.stringContaining("finished being set up")] });
     fail = 404; expect(await check({ worksteadUrl: "http://work.test", apiToken: secret })).toMatchObject({ ok: false, errors: [expect.stringContaining("Update Workstead")] });
+  });
+
+  it("connects with an approval that works once, for the person who asked", async () => {
+    let site = "/login/?next=x", redeemed: any = null;
+    const remote = vi.fn(async (url: string, init: RequestInit = {}) => {
+      if (url.endsWith("/connect/")) return new Response(null, { status: 302, headers: { location: site } });
+      redeemed = JSON.parse(String(init.body)); return new Response(JSON.stringify({ token: "ws_new" }), { status: 201 });
+    });
+    const harness = createTestHarness({ manifest, config: {} });
+    harness.seed({ companies: [{ id: companyId, name: "Mad", issuePrefix: "MAD" }] as never });
+    await createPlugin(remote as never).definition.setup(harness.ctx);
+    const begin = (address = "work.test", returnTo = "http://localhost:3100/MAD/workstead?x=1") => harness.performAction<any>("start-connect", { address, returnTo }, asPerson);
+    const { approveUrl } = await begin(), query = new URL(approveUrl).searchParams;
+    expect(new URL(approveUrl).origin).toBe("https://work.test");
+    expect(query.get("return_to")).toBe("http://localhost:3100/MAD/workstead");
+    const back = { state: query.get("state"), code: "once" };
+    await expect(harness.performAction("finish-connect", back, { ...asPerson, actor: { type: "user", userId: "someone-else" } })).rejects.toThrow("expired");
+    expect(await harness.performAction("finish-connect", back, asPerson)).toEqual({ url: "https://work.test", token: "ws_new" });
+    expect(createHash("sha256").update(redeemed.verifier).digest("base64url")).toBe(query.get("challenge"));
+    await expect(harness.performAction("finish-connect", back, asPerson)).rejects.toThrow("expired");
+    await expect(begin("work.test", "http://192.168.1.5:3100/x")).rejects.toThrow("localhost or over HTTPS");
+    site = "/installation/"; await expect(begin()).rejects.toThrow("no database yet");
+    site = "/setup/"; await expect(begin()).rejects.toThrow("admin account first");
   });
 });

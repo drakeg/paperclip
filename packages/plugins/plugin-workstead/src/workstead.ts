@@ -53,7 +53,7 @@ export function workstead(url: string, token: string, request: typeof fetch = fe
     if (response.ok) return await response.json() as T;
     const detail = await response.json().then((body: { error?: unknown }) => typeof body?.error === "string" ? body.error : null, () => null);
     throw new WorksteadError(
-      response.status === 401 ? "Workstead refused the token. It may have expired, or it is missing a permission."
+      response.status === 401 ? "Workstead no longer accepts this connection. Connect again."
       : response.status === 409 ? "Someone else changed this first. Reload it, then make your change again."
       : response.status === 429 ? "Workstead is busy. Try again in a minute."
       : detail ?? `Workstead could not do that (${response.status})`, response.status);
@@ -72,6 +72,7 @@ export function workstead(url: string, token: string, request: typeof fetch = fe
   }
 
   return {
+    async disconnect() { await call("/connect/token/", { method: "DELETE" }); },
     async projects() {
       const { items, first } = await all<Project>("/projects/");
       return { projects: items, space: (first.space as { name?: string } | undefined)?.name ?? null };
