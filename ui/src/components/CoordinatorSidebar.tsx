@@ -4,6 +4,7 @@ import { Bell, Brain, Mails, Boxes, CircleCheck, Compass, Folder, History, Layou
 import type { Agent, Issue, IssueSummary, Project } from "@paperclipai/shared";
 import { useCoordinatorAttentionCount } from "@/hooks/useCoordinatorAttentionCount";
 import { useMyMailbox } from "@/hooks/useMyMailbox";
+import { usePluginPages } from "@/hooks/usePluginPages";
 import { useInboxMinePrefetchHandlers } from "@/hooks/useInboxMineIssues";
 import { useAgentChatNavigation } from "@/hooks/useAgentChatNavigation";
 import { useResponsibilitiesEnabled } from "@/hooks/useResponsibilitiesEnabled";
@@ -159,6 +160,7 @@ export function CoordinatorSidebar({ children }: { children?: ReactNode }) {
   const tasksPrefetchHandlers = useInboxMinePrefetchHandlers(companyId, { userId, target: "issues" });
   const attentionCount = useCoordinatorAttentionCount(companyId);
   const myMailbox = useMyMailbox(companyId);
+  const pluginPages = usePluginPages();
   const { data: projects } = useQuery({ ...companyProjectsQuery(companyId!), enabled: !!companyId });
   const agentList = agents.data ?? NO_AGENTS;
   const chatList = chats.data ?? NO_CHATS;
@@ -205,7 +207,8 @@ export function CoordinatorSidebar({ children }: { children?: ReactNode }) {
           </div>
           <SidebarNavItem className="design-sidebar-item" to="/mailboxes" label="My mailbox" icon={Mails} badge={myMailbox.count} badgeLabel="waiting for you" />
           <SidebarNavItem className="design-sidebar-item" to="/decisions" label="Alerts" icon={Bell} badge={attentionCount} badgeLabel="alerts" />
-          <SidebarNavItem className="design-sidebar-item" to="/memory" label="Memory" icon={Brain} />
+          {pluginPages.some(({ pluginKey }) => pluginKey === "madmallard.hindsight") ? null : <SidebarNavItem className="design-sidebar-item" to="/memory" label="Memory" icon={Brain} />}
+          {pluginPages.map(({ pluginKey, to, label, icon }) => <SidebarNavItem key={pluginKey} className="design-sidebar-item" to={to} label={label} icon={icon} />)}
           {orderedPins.length > 0 && <PinnedNavigationList key={`${companyId}:${userId}`} items={orderedPins} userId={userId} onReorder={pinnedNavigation.reorder} onUnpin={pinnedNavigation.toggle} />}
         </div>
         <Flyout open={moreOpen} onOpenChange={setMoreOpen}>

@@ -1,0 +1,107 @@
+import { PRIORITIES, STATUSES, type Doc, type Priority, type Project, type Status, type Ticket } from "./types.js";
+
+export class WorksteadError extends Error {
+  constructor(message: string, readonly status: number | null = null) { super(message); }
+}
+const ID = /^\d{1,18}$/;
+/** Workstead ids go into the path, so only its own numeric ids are accepted. */
+export function recordId(value: unknown, name: string): string {
+  const id = typeof value === "number" ? String(value) : typeof value === "string" ? value.trim() : "";
+  if (!ID.test(id)) throw new WorksteadError(`${name} must be a Workstead number, for example 12`);
+  return id;
+}
+export function webAddress(value: unknown): string | null {
+  if (typeof value !== "string" || !value.trim()) return null;
+  try {
+    const url = new URL(value.trim());
+    return ["http:", "https:"].includes(url.protocol) && !url.username && !url.password ? url.href.replace(/\/+$/, "") : null;
+  } catch { return null; }
+}
+export interface TicketChange { title?: string; description?: string; status?: Status; priority?: Priority }
+export function ticketChange(input: Record<string, unknown>): TicketChange {
+  const change: TicketChange = {};
+  if (input.title !== undefined) {
+    const title = typeof input.title === "string" ? input.title.trim() : "";
+    if (!title || title.length > 200) throw new WorksteadError("A title is 1 to 200 characters long");
+    change.title = title;
+  }
+  if (input.description !== undefined) {
+    if (typeof input.description !== "string" || input.description.length > 100_000) throw new WorksteadError("The description is too long");
+    change.description = input.description;
+  }
+  if (input.status !== undefined) {
+    if (!STATUSES.includes(input.status as Status)) throw new WorksteadError(`Status is one of ${STATUSES.join(", ")}`);
+    change.status = input.status as Status;
+  }
+  if (input.priority !== undefined) {
+    if (!PRIORITIES.includes(input.priority as Priority)) throw new WorksteadError(`Priority is one of ${PRIORITIES.join(", ")}`);
+    change.priority = input.priority as Priority;
+  }
+  return change;
+}
+
+const MAX_PAGES = 10;
+
+export function workstead(url: string, token: string, request: typeof fetch = fetch) {
+  async function call<T>(path: string, init: { method?: string; body?: unknown; headers?: Record<string, string> } = {}): Promise<T> {
+    let response: Response;
+    try {
+      response = await request(`${url}/api/v1${path}`, { method: init.method ?? "GET", redirect: "error", signal: AbortSignal.timeout(15_000),
+        headers: { Authorization: `Bearer ${token}`, ...(init.body === undefined ? {} : { "Content-Type": "application/json" }), ...init.headers },
+        ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }) });
+    } catch { throw new WorksteadError("Workstead is not answering"); }
+    if (response.ok) return await response.json() as T;
+    const detail = await response.json().then((body: { error?: unknown }) => typeof body?.error === "string" ? body.error : null, () => null);
+    throw new WorksteadError(
+      response.status === 401 ? "Workstead refused the token. It may have expired, or it is missing a permission."
+      : response.status === 409 ? "Someone else changed this first. Reload it, then make your change again."
+      : response.status === 429 ? "Workstead is busy. Try again in a minute."
+      : detail ?? `Workstead could not do that (${response.status})`, response.status);
+  }
+  async function all<T>(path: string): Promise<{ items: T[]; first: Record<string, unknown> }> {
+    const items: T[] = [];
+    let first: Record<string, unknown> | null = null, after: string | null = null;
+    for (let page = 0; page < MAX_PAGES; page += 1) {
+      const body: { items: T[]; next_after: string | null } = await call(`${path}${path.includes("?") ? "&" : "?"}after=${after ?? 0}`);
+      first ??= body as unknown as Record<string, unknown>;
+      items.push(...body.items);
+      after = body.next_after;
+      if (!after) break;
+    }
+    return { items, first: first ?? {} };
+  }
+
+  return {
+    async projects() {
+      const { items, first } = await all<Project>("/projects/");
+      return { projects: items, space: (first.space as { name?: string } | undefined)?.name ?? null };
+    },
+    async createProject(name: string) {
+      if (!name || name.length > 120) throw new WorksteadError("A project name is 1 to 120 characters long");
+      return (await call<{ item: Project }>("/projects/", { method: "POST", body: { name } })).item;
+    },
+    async tickets(projectId: string, status?: Status) {
+      return (await all<Ticket>(`/tasks/?project_id=${projectId}${status ? `&status=${status}` : ""}`)).items;
+    },
+    async ticket(id: string) { return (await call<{ item: Ticket }>(`/tasks/${id}/`)).item; },
+    /** With a Paperclip ticket named, asking twice returns the same Workstead ticket. */
+    async createTicket(projectId: string, change: TicketChange, paperclipTicket?: string) {
+      if (!change.title) throw new WorksteadError("A ticket needs a title");
+      return await call<{ item: Ticket; replayed?: boolean }>("/tasks/", { method: "POST", body: { project_id: projectId, status: "todo", ...change,
+        ...(paperclipTicket ? { reference: { provider: "paperclip", external_id: paperclipTicket, url: "" } } : {}) } });
+    },
+    async updateTicket(id: string, change: TicketChange, seen?: string) {
+      if (Object.keys(change).length === 0) throw new WorksteadError("Say what to change");
+      return (await call<{ item: Ticket }>(`/tasks/${id}/`, { method: "PATCH", body: change, headers: seen ? { "If-Unmodified-Since-Version": seen } : {} })).item;
+    },
+    async docs(projectId: string) { return (await all<Doc>(`/projects/${projectId}/pages/`)).items; },
+    async doc(projectId: string, id: string) { return (await call<{ item: Doc }>(`/projects/${projectId}/pages/${id}/`)).item; },
+    async createDoc(projectId: string, title: string, body: string) {
+      return (await call<{ item: Doc }>(`/projects/${projectId}/pages/`, { method: "POST", body: { title, body } })).item;
+    },
+    async updateDoc(projectId: string, id: string, change: { title?: string; body?: string; version: number }) {
+      return (await call<{ item: Doc }>(`/projects/${projectId}/pages/${id}/`, { method: "PATCH", body: change })).item;
+    },
+  };
+}
+export type Workstead = ReturnType<typeof workstead>;

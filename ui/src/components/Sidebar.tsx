@@ -51,7 +51,7 @@ import { useInboxMinePrefetchHandlers } from "../hooks/useInboxMineIssues";
 import { useStreamlinedUiEnabled } from "../hooks/useStreamlinedUiEnabled";
 import { usePublishSharedQueryData, useSharedPollingQuery } from "../hooks/useSharedPolling";
 import { cn } from "../lib/utils";
-import { PluginSlotOutlet } from "@/plugins/slots";
+import { PluginSlotOutlet, usePluginSlots } from "@/plugins/slots";
 import { PluginLauncherOutlet } from "@/plugins/launchers";
 import { SidebarCompanyMenu } from "./SidebarCompanyMenu";
 import { primarySidebarStyles } from "./primary-sidebar-styles";
@@ -74,6 +74,8 @@ function ClassicSidebar({ children }: { children?: ReactNode }) {
   const { enabled: streamlinedUiEnabled } = useStreamlinedUiEnabled();
   const inboxBadge = useInboxBadge(selectedCompanyId);
   const myMailbox = useMyMailbox(selectedCompanyId);
+  // The Hindsight app brings its own Memory entry.
+  const hindsightApp = usePluginSlots({ slotTypes: ["sidebar"] }).slots.some((slot) => slot.pluginKey === "madmallard.hindsight");
   const { data: experimentalSettings } = useQuery({
     queryKey: queryKeys.instance.experimentalSettings,
     queryFn: () => instanceSettingsApi.getExperimental(),
@@ -212,7 +214,7 @@ function ClassicSidebar({ children }: { children?: ReactNode }) {
             </>
           )}
           <SidebarNavItem to="/mailboxes" label="My mailbox" icon={Mails} badge={myMailbox.count} badgeLabel="waiting for you" />
-          <SidebarNavItem to="/memory" label="Memory" icon={Brain} />
+          {hindsightApp ? null : <SidebarNavItem to="/memory" label="Memory" icon={Brain} />}
           {showDecisions ? (
             <SidebarNavItem
               to="/decisions"

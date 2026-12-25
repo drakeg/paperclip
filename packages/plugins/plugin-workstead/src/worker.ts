@@ -1,0 +1,123 @@
+import { definePlugin, runWorker, type EnvSecretRefBinding, type PluginContext, type ToolRunContext } from "@paperclipai/plugin-sdk";
+import { APP_SLUG } from "./manifest.js";
+import { STATUS_LABEL, type Doc, type Overview, type Ticket } from "./types.js";
+import { recordId, ticketChange, webAddress, workstead, WorksteadError, type Workstead } from "./workstead.js";
+
+type Params = Record<string, unknown>;
+const text = (value: unknown) => typeof value === "string" ? value.trim() : "";
+const SECRET = /bearer\s+\S{8}|api[_ -]?key\s*[:=]\s*\S{8}|password\s*[:=]\s*\S|-----BEGIN |gh[pousr]_[A-Za-z0-9]{10}|\bsk-[A-Za-z0-9]{10}/i;
+const line = (ticket: Ticket) => `#${ticket.id} [${STATUS_LABEL[ticket.status]}${ticket.priority === "normal" ? "" : `, ${ticket.priority} priority`}] ${ticket.title}`;
+
+export function createPlugin(request: typeof fetch = fetch) {
+  async function open(ctx: PluginContext, companyId: string): Promise<{ service: Workstead; openUrl: string | null } | null> {
+    // The host refuses this read for any company the caller cannot use.
+    if (!companyId || !await ctx.companies.get(companyId)) throw new Error("Open this page from a company");
+    const config = await ctx.config.get(companyId);
+    const url = webAddress(config.worksteadUrl);
+    if (!url || !config.apiToken) return null;
+    const token = await ctx.secrets.resolve(config.apiToken as EnvSecretRefBinding, { companyId, configPath: "apiToken" });
+    return { service: workstead(url, token, request), openUrl: webAddress(config.openUrl) };
+  }
+  async function board(ctx: PluginContext, params: Params) {
+    const found = await open(ctx, text(params.companyId));
+    if (!found) throw new Error("Add the Workstead address and token in the app's settings first");
+    return found.service;
+  }
+
+  const tools: Record<string, (service: Workstead, input: Params) => Promise<string>> = {
+    async list_projects(service) {
+      const { projects } = await service.projects();
+      return projects.map((project) => `#${project.id} ${project.name}: ${project.tasks.backlog + project.tasks.todo + project.tasks.doing} open, ${project.tasks.done} closed, ${project.pages} documents`).join("\n") || "No projects yet.";
+    },
+    async create_project(service, input) { const project = await service.createProject(text(input.name)); return `Project #${project.id} ${project.name} is ready.`; },
+    async list_tickets(service, input) {
+      const { status } = ticketChange(input.status === undefined ? {} : { status: input.status });
+      const tickets = (await service.tickets(recordId(input.project_id, "project_id"), status)).filter((ticket) => status || ticket.status !== "done");
+      return tickets.map(line).join("\n") || "No tickets.";
+    },
+    async read_ticket(service, input) {
+      const ticket = await service.ticket(recordId(input.ticket_id, "ticket_id"));
+      const linked = ticket.references.map((reference) => `${reference.provider} ${reference.external_id}`).join(", ");
+      return `${line(ticket)}\nProject #${ticket.project_id}${linked ? `\nLinked to ${linked}` : ""}\n\n${ticket.description || "No description."}`;
+    },
+    async open_ticket(service, input) {
+      const { item, replayed } = await service.createTicket(recordId(input.project_id, "project_id"), ticketChange(input), text(input.paperclip_ticket).slice(0, 160) || undefined);
+      return `${replayed ? "Already open" : "Opened"}: ${line(item)}`;
+    },
+    async update_ticket(service, input) { return `Updated: ${line(await service.updateTicket(recordId(input.ticket_id, "ticket_id"), ticketChange(input)))}`; },
+    async list_docs(service, input) {
+      const docs = await service.docs(recordId(input.project_id, "project_id"));
+      return docs.map((doc) => `#${doc.id} ${doc.title}`).join("\n") || "No documents.";
+    },
+    async read_doc(service, input) {
+      const doc = await service.doc(recordId(input.project_id, "project_id"), recordId(input.doc_id, "doc_id"));
+      return `#${doc.id} ${doc.title} (version ${doc.version})\n\n${doc.body}`;
+    },
+    async write_doc(service, input) {
+      const projectId = recordId(input.project_id, "project_id"), title = text(input.title), body = typeof input.body === "string" ? input.body : "";
+      if (SECRET.test(body)) throw new WorksteadError("This looks like it contains a password or key. Leave it out");
+      if (input.doc_id === undefined || input.doc_id === "") { const doc = await service.createDoc(projectId, title, body); return `Created document #${doc.id} ${doc.title}.`; }
+      if (!Number.isInteger(input.version)) throw new WorksteadError("Read the document first, then send the version you read");
+      const doc = await service.updateDoc(projectId, recordId(input.doc_id, "doc_id"), { title, body, version: input.version as number });
+      return `Saved document #${doc.id} ${doc.title} as version ${doc.version}.`;
+    },
+  };
+
+  return definePlugin({
+    async setup(ctx) {
+      ctx.data.register("overview", async (params): Promise<Overview> => {
+        const found = await open(ctx, text(params.companyId));
+        if (!found) return { configured: false, available: false, reason: null, openUrl: null, space: null, projects: [] };
+        try { return { configured: true, available: true, reason: null, openUrl: found.openUrl, ...await found.service.projects() }; }
+        catch (error) {
+          if (!(error instanceof WorksteadError)) throw error;
+          const reason = error.status === 404 ? "This Workstead is too old for the app. Update Workstead, then try again." : error.message;
+          ctx.logger.warn("Workstead overview failed", { reason });
+          return { configured: true, available: false, reason, openUrl: found.openUrl, space: null, projects: [] };
+        }
+      });
+      ctx.data.register("tickets", async (params): Promise<Ticket[]> => params.project ? (await board(ctx, params)).tickets(recordId(params.project, "Project")) : []);
+      ctx.data.register("docs", async (params): Promise<Doc[]> => params.project ? (await board(ctx, params)).docs(recordId(params.project, "Project")) : []);
+
+      const action = (key: string, work: (service: Workstead, params: Params) => Promise<unknown>) => ctx.actions.register(key, async (params, { actor }) => {
+        if (actor.type !== "user") throw new Error("Only a person can do this here");
+        return work(await board(ctx, params), params);
+      });
+      action("create-project", (service, params) => service.createProject(text(params.name)));
+      action("create-ticket", async (service, params) => (await service.createTicket(recordId(params.project, "Project"), ticketChange(params.change as Params ?? {}))).item);
+      action("update-ticket", (service, params) => service.updateTicket(recordId(params.ticket, "Ticket"), ticketChange(params.change as Params ?? {}), text(params.seen) || undefined));
+      action("save-doc", (service, params) => {
+        const project = recordId(params.project, "Project"), title = text(params.title), body = typeof params.body === "string" ? params.body : "";
+        return params.doc ? service.updateDoc(project, recordId(params.doc, "Document"), { title, body, version: Number(params.version) }) : service.createDoc(project, title, body);
+      });
+
+      for (const [name, tool] of Object.entries(tools)) ctx.connectors.register(APP_SLUG, name, async (params, run: ToolRunContext) => {
+        try {
+          const found = await open(ctx, run.companyId);
+          return found ? { content: await tool(found.service, (params ?? {}) as Params) } : { error: "Workstead is not set up. Carry on without it." };
+        } catch (error) {
+          if (error instanceof WorksteadError) return { error: error.message };
+          throw error;
+        }
+      });
+    },
+    async onHealth() { return { status: "ok" }; },
+    async onConfigChanged() { /* Settings are read on every call. */ },
+    async onValidateConfig(config) {
+      const url = webAddress(config.worksteadUrl);
+      if (!url) return { ok: false, errors: ["Enter the Workstead address, starting with http:// or https://."] };
+      if (text(config.openUrl) && !webAddress(config.openUrl)) return { ok: false, errors: ["The browser address must start with http:// or https://."] };
+      if (!config.apiToken) return { ok: false, errors: ["Add a Workstead token."] };
+      try {
+        // Without the token, Workstead's own API answers 401. The page checks the token itself.
+        const response = await request(`${url}/api/v1/projects/`, { redirect: "error", signal: AbortSignal.timeout(8_000) });
+        if (response.status === 401) return { ok: true };
+        return { ok: false, errors: [response.status === 404 ? "That address answered, but its Workstead has no projects API. Update Workstead first." : `That address answered, but not like Workstead (${response.status}).`] };
+      } catch { return { ok: false, errors: ["Workstead didn't answer at that address. If Paperclip runs in Docker, localhost means Paperclip's own container; try http://host.docker.internal:8094."] }; }
+    },
+  });
+}
+
+const plugin = createPlugin();
+export default plugin;
+runWorker(plugin, import.meta.url);

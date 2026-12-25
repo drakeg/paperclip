@@ -1,0 +1,91 @@
+import { createTestHarness } from "@paperclipai/plugin-sdk/testing";
+import { pluginManifestV1Schema } from "@paperclipai/shared";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import manifest, { APP_SLUG } from "../src/manifest.js";
+import { createPlugin } from "../src/worker.js";
+
+const companyId = "11111111-1111-4111-8111-111111111111";
+const secret = { type: "secret_ref", secretId: "22222222-2222-4222-8222-222222222222", version: "latest" };
+type Call = { path: string; method: string; body: any; headers: Headers };
+
+describe("Workstead app", () => {
+  let calls: Call[], fail: number | null;
+  const ticket = (id: string, status = "todo") => ({ id, project_id: "1", title: `Ticket ${id}`, description: "Do it", status, priority: "normal", updated_at: "2026-01-01T00:00:00+00:00", references: [] });
+  const request = vi.fn(async (url: string, init: RequestInit = {}) => {
+    const path = url.split("/api/v1")[1]!, method = init.method ?? "GET", body = init.body ? JSON.parse(String(init.body)) : null;
+    calls.push({ path, method, body, headers: new Headers(init.headers) });
+    if (fail) return new Response(JSON.stringify({ error: "nope" }), { status: fail });
+    const reply = path.startsWith("/projects/?") ? { space: { id: "9", name: "Studio" }, items: [{ id: "1", name: "Website", pages: 1, tasks: { backlog: 1, todo: 1, doing: 0, done: 2 } }], next_after: null }
+      : path.startsWith("/tasks/?") ? (path.endsWith("after=0") ? { items: [ticket("5"), ticket("6", "done")], next_after: "6" } : { items: [ticket("7", "doing")], next_after: null })
+      : path.includes("/pages/") ? { item: { id: "3", project_id: "1", title: body?.title ?? "Runbook", body: body?.body ?? "Text", version: 2, updated_at: "" }, items: [], next_after: null }
+      : { item: { ...ticket("8"), ...body }, replayed: body?.reference?.external_id === "MAD-1" };
+    return new Response(JSON.stringify(reply), { status: 200 });
+  });
+  async function start(config: Record<string, unknown> = { worksteadUrl: "http://work.test:8094/", apiToken: secret }) {
+    const harness = createTestHarness({ manifest, config });
+    harness.seed({ companies: [{ id: companyId, name: "Mad", issuePrefix: "MAD" }] as never });
+    vi.spyOn(harness.ctx.secrets, "resolve").mockResolvedValue("ws_test");
+    const plugin = createPlugin(request as never);
+    await plugin.definition.setup(harness.ctx);
+    const tool = (name: string, params: unknown = {}) => harness.executeConnectorTool<any>(APP_SLUG, name, params, {}, { companyId, agentId: "a", projectId: "" });
+    return { harness, plugin, tool };
+  }
+  const asPerson = { companyId, actor: { type: "user" as const, userId: "u" } };
+  beforeEach(() => { calls = []; fail = null; });
+
+  it("has a manifest the host accepts", () => { expect(pluginManifestV1Schema.safeParse(manifest).error?.issues ?? []).toEqual([]); });
+
+  it("shows projects, and says what is wrong when it can't", async () => {
+    const { harness } = await start();
+    expect(await harness.getData("overview", { companyId })).toMatchObject({ available: true, space: "Studio", projects: [{ name: "Website" }] });
+    expect(calls[0]!.headers.get("authorization")).toBe("Bearer ws_test");
+    fail = 401;
+    expect(await harness.getData("overview", { companyId })).toMatchObject({ available: false, reason: expect.stringContaining("refused the token") });
+    fail = 404;
+    expect(await harness.getData("overview", { companyId })).toMatchObject({ available: false, reason: expect.stringContaining("too old") });
+    expect(await (await start({})).harness.getData("overview", { companyId })).toMatchObject({ configured: false });
+  });
+
+  it("reads every page of tickets and leaves closed ones out for agents", async () => {
+    const { harness, tool } = await start();
+    expect((await harness.getData<any[]>("tickets", { companyId, project: "1" })).map(({ id }) => id)).toEqual(["5", "6", "7"]);
+    const { content } = await tool("list_tickets", { project_id: 1 });
+    expect(content).toBe("#5 [To do] Ticket 5\n#7 [In progress] Ticket 7");
+  });
+
+  it("opens a ticket once for each Paperclip ticket, and closes it", async () => {
+    const { tool } = await start();
+    expect((await tool("open_ticket", { project_id: "1", title: "Fix login", paperclip_ticket: "MAD-1" })).content).toContain("Already open");
+    expect(calls.at(-1)).toMatchObject({ path: "/tasks/", body: { status: "todo", title: "Fix login", reference: { provider: "paperclip", external_id: "MAD-1", url: "" } } });
+    expect((await tool("update_ticket", { ticket_id: "8", status: "done" })).content).toContain("[Done]");
+    expect(calls.at(-1)).toMatchObject({ method: "PATCH", path: "/tasks/8/", body: { status: "done" } });
+  });
+
+  it("refuses bad ids, statuses, secrets and blind overwrites before calling Workstead", async () => {
+    const { tool } = await start();
+    for (const [name, params] of [["read_ticket", { ticket_id: "../projects" }], ["update_ticket", { ticket_id: "1", status: "closed" }], ["update_ticket", { ticket_id: "1" }],
+      ["write_doc", { project_id: "1", title: "Keys", body: "password: hunter2" }], ["write_doc", { project_id: "1", title: "Runbook", body: "New", doc_id: "3" }]] as const) {
+      expect(await tool(name, params), name).toMatchObject({ error: expect.any(String) });
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it("lets a person edit, and never saves over someone else's change", async () => {
+    const { harness } = await start();
+    await harness.performAction("update-ticket", { ticket: "5", change: { status: "doing" }, seen: "v1" }, asPerson);
+    expect(calls.at(-1)!.headers.get("If-Unmodified-Since-Version")).toBe("v1");
+    await harness.performAction("save-doc", { project: "1", doc: "3", version: 1, title: "Runbook", body: "New" }, asPerson);
+    expect(calls.at(-1)).toMatchObject({ method: "PATCH", path: "/projects/1/pages/3/", body: { version: 1 } });
+    fail = 409;
+    await expect(harness.performAction("update-ticket", { ticket: "5", change: { status: "done" }, seen: "old" }, asPerson)).rejects.toThrow("Someone else changed this first");
+    await expect(harness.performAction("create-project", { name: "X" }, { companyId, actor: { type: "agent", agentId: "a" } })).rejects.toThrow("Only a person");
+  });
+
+  it("tests the connection before saving settings", async () => {
+    const { plugin } = await start(), check = plugin.definition.onValidateConfig!;
+    expect(await check({ worksteadUrl: "nope", apiToken: secret })).toMatchObject({ ok: false });
+    expect(await check({ worksteadUrl: "http://work.test" })).toMatchObject({ ok: false });
+    fail = 401; expect(await check({ worksteadUrl: "http://work.test", apiToken: secret })).toMatchObject({ ok: true });
+    fail = 404; expect(await check({ worksteadUrl: "http://work.test", apiToken: secret })).toMatchObject({ ok: false, errors: [expect.stringContaining("Update Workstead")] });
+  });
+});
