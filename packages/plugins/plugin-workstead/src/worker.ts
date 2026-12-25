@@ -1,4 +1,5 @@
 import { definePlugin, runWorker, type EnvSecretRefBinding, type PluginContext, type ToolRunContext } from "@paperclipai/plugin-sdk";
+import { connections } from "./connect.js";
 import { APP_SLUG } from "./manifest.js";
 import { STATUS_LABEL, type Doc, type Overview, type Ticket } from "./types.js";
 import { recordId, ticketChange, webAddress, workstead, WorksteadError, type Workstead } from "./workstead.js";
@@ -9,18 +10,19 @@ const SECRET = /bearer\s+\S{8}|api[_ -]?key\s*[:=]\s*\S{8}|password\s*[:=]\s*\S|
 const line = (ticket: Ticket) => `#${ticket.id} [${STATUS_LABEL[ticket.status]}${ticket.priority === "normal" ? "" : `, ${ticket.priority} priority`}] ${ticket.title}`;
 
 export function createPlugin(request: typeof fetch = fetch) {
-  async function open(ctx: PluginContext, companyId: string): Promise<{ service: Workstead; openUrl: string | null } | null> {
+  const connect = connections(request);
+  async function open(ctx: PluginContext, companyId: string): Promise<{ service: Workstead; address: string; openUrl: string | null } | null> {
     // The host refuses this read for any company the caller cannot use.
     if (!companyId || !await ctx.companies.get(companyId)) throw new Error("Open this page from a company");
     const config = await ctx.config.get(companyId);
     const url = webAddress(config.worksteadUrl);
     if (!url || !config.apiToken) return null;
     const token = await ctx.secrets.resolve(config.apiToken as EnvSecretRefBinding, { companyId, configPath: "apiToken" });
-    return { service: workstead(url, token, request), openUrl: webAddress(config.openUrl) };
+    return { service: workstead(url, token, request), address: url, openUrl: webAddress(config.openUrl) ?? url };
   }
   async function board(ctx: PluginContext, params: Params) {
     const found = await open(ctx, text(params.companyId));
-    if (!found) throw new Error("Add the Workstead address and token in the app's settings first");
+    if (!found) throw new Error("Connect Workstead first");
     return found.service;
   }
 
@@ -67,13 +69,13 @@ export function createPlugin(request: typeof fetch = fetch) {
     async setup(ctx) {
       ctx.data.register("overview", async (params): Promise<Overview> => {
         const found = await open(ctx, text(params.companyId));
-        if (!found) return { configured: false, available: false, reason: null, openUrl: null, space: null, projects: [] };
-        try { return { configured: true, available: true, reason: null, openUrl: found.openUrl, ...await found.service.projects() }; }
+        if (!found) return { configured: false, available: false, reason: null, needsConnect: true, address: webAddress((await ctx.config.get(text(params.companyId))).worksteadUrl), openUrl: null, space: null, projects: [] };
+        try { return { configured: true, available: true, reason: null, needsConnect: false, address: null, openUrl: found.openUrl, ...await found.service.projects() }; }
         catch (error) {
           if (!(error instanceof WorksteadError)) throw error;
           const reason = error.status === 404 ? "This Workstead is too old for the app. Update Workstead, then try again." : error.message;
           ctx.logger.warn("Workstead overview failed", { reason });
-          return { configured: true, available: false, reason, openUrl: found.openUrl, space: null, projects: [] };
+          return { configured: true, available: false, reason, needsConnect: error.status === 401, address: found.address, openUrl: found.openUrl, space: null, projects: [] };
         }
       });
       ctx.data.register("tickets", async (params): Promise<Ticket[]> => params.project ? (await board(ctx, params)).tickets(recordId(params.project, "Project")) : []);
@@ -82,6 +84,20 @@ export function createPlugin(request: typeof fetch = fetch) {
       const action = (key: string, work: (service: Workstead, params: Params) => Promise<unknown>) => ctx.actions.register(key, async (params, { actor }) => {
         if (actor.type !== "user") throw new Error("Only a person can do this here");
         return work(await board(ctx, params), params);
+      });
+      ctx.actions.register("start-connect", async (params, { actor }) => {
+        if (actor.type !== "user" || !actor.userId) throw new Error("Only a person can do this here");
+        return connect.start({ address: params.address, returnTo: params.returnTo, companyId: text(params.companyId), userId: actor.userId });
+      });
+      // The page hands the result straight to Paperclip's secret store; the app keeps no copy.
+      ctx.actions.register("finish-connect", async (params, { actor }) => {
+        if (actor.type !== "user" || !actor.userId) throw new Error("Only a person can do this here");
+        return connect.finish({ state: text(params.state), code: text(params.code), companyId: text(params.companyId), userId: actor.userId });
+      });
+      action("disconnect", async (service) => {
+        // An already ended connection is as disconnected as it gets.
+        await service.disconnect().catch((error: unknown) => { if (!(error instanceof WorksteadError && error.status === 401)) throw error; });
+        return { disconnected: true };
       });
       action("create-project", (service, params) => service.createProject(text(params.name)));
       action("create-ticket", async (service, params) => (await service.createTicket(recordId(params.project, "Project"), ticketChange(params.change as Params ?? {}))).item);
@@ -107,13 +123,13 @@ export function createPlugin(request: typeof fetch = fetch) {
       const url = webAddress(config.worksteadUrl);
       if (!url) return { ok: false, errors: ["Enter the Workstead address, starting with http:// or https://."] };
       if (text(config.openUrl) && !webAddress(config.openUrl)) return { ok: false, errors: ["The browser address must start with http:// or https://."] };
-      if (!config.apiToken) return { ok: false, errors: ["Add a Workstead token."] };
       try {
-        // Without the token, Workstead's own API answers 401. The page checks the token itself.
-        const response = await request(`${url}/api/v1/projects/`, { redirect: "error", signal: AbortSignal.timeout(8_000) });
+        // Without a connection, Workstead's own API answers 401. The page checks the connection itself.
+        const response = await request(`${url}/api/v1/projects/`, { redirect: "manual", signal: AbortSignal.timeout(8_000) });
         if (response.status === 401) return { ok: true };
+        if (response.status >= 300 && response.status < 400) return { ok: false, errors: ["That Workstead isn't finished being set up, or the address redirects. Open it in your browser first."] };
         return { ok: false, errors: [response.status === 404 ? "That address answered, but its Workstead has no projects API. Update Workstead first." : `That address answered, but not like Workstead (${response.status}).`] };
-      } catch { return { ok: false, errors: ["Workstead didn't answer at that address. If Paperclip runs in Docker, localhost means Paperclip's own container; try http://host.docker.internal:8094."] }; }
+      } catch { return { ok: false, errors: ["Workstead didn't answer at that address. Check that it opens in your browser. If both run in Docker on one computer, use http://host.docker.internal and its port."] }; }
     },
   });
 }

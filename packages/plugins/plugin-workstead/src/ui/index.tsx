@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { MarkdownBlock, useHostNavigation, usePluginAction, usePluginData, type PluginPageProps, type PluginSidebarProps } from "@paperclipai/plugin-sdk/ui";
 import { PRIORITIES, STATUS_LABEL, STATUSES, type Doc, type Overview, type Project, type Status, type Ticket } from "../types.js";
+import { ConnectForm, DisconnectButton, useConnectReturn } from "./connection.js";
 import { styles } from "./styles.js";
 
 const problem = (error: unknown) => error instanceof Error ? error.message : (error as { message?: string } | null)?.message ?? "Something went wrong";
@@ -98,6 +99,7 @@ function Docs({ companyId, project, onChanged }: { companyId: string; project: s
 export function WorksteadPage({ context }: PluginPageProps) {
   const companyId = context.companyId ?? "";
   const overview = usePluginData<Overview>("overview", { companyId });
+  const connecting = useConnectReturn(companyId, overview.refresh);
   const createProject = usePluginAction("create-project"), change = useChange();
   const key = `workstead-project:${companyId}`;
   const [chosen, setChosen] = useState<string | null>(() => { try { return localStorage.getItem(key); } catch { return null; } });
@@ -107,15 +109,16 @@ export function WorksteadPage({ context }: PluginPageProps) {
   const project = projects.find(({ id }) => id === chosen) ?? projects[0];
   const add = async (event: FormEvent) => { event.preventDefault(); let made: Project | undefined;
     if (await change.run(async () => { made = await createProject({ companyId, name }) as Project; })) { setChosen(made!.id); setName(null); overview.refresh(); } };
-  const settingsNote = "Settings are under Settings, then Plugins, then Workstead.";
   const adding = name !== null || (overview.data?.available && projects.length === 0);
   return <div className="mma"><style>{styles}</style>
     <header className="mma-row mma-between"><div><h1>Workstead</h1><p className="mma-muted">Projects, tickets and documentation{overview.data?.space ? ` for ${overview.data.space}` : ""}.</p></div>
-      {overview.data?.openUrl && <a className="mma-btn mma-sm" href={overview.data.openUrl} target="_blank" rel="noopener noreferrer">Open Workstead</a>}</header>
-    {overview.loading && !overview.data ? <p className="mma-muted">Loading…</p>
+      <div className="mma-row">{overview.data?.available && <DisconnectButton companyId={companyId} onDone={overview.refresh} />}
+        {overview.data?.openUrl && <a className="mma-btn mma-sm" href={overview.data.openUrl} target="_blank" rel="noopener noreferrer">Open Workstead</a>}</div></header>
+    {connecting.busy ? <p role="status" className="mma-muted">Finishing the connection…</p>
+      : overview.loading && !overview.data ? <p className="mma-muted">Loading…</p>
       : overview.error ? <p role="alert">Couldn't open Workstead. {problem(overview.error)} <button type="button" className="mma-link" onClick={overview.refresh}>Try again</button></p>
-      : !overview.data?.configured ? <p className="mma-muted">Workstead isn't connected. Add its address and a token. {settingsNote}</p>
-      : !overview.data.available ? <p role="alert">{overview.data.reason} {settingsNote} <button type="button" className="mma-link" onClick={overview.refresh}>Try again</button></p>
+      : overview.data?.needsConnect ? <ConnectForm companyId={companyId} address={overview.data.address} message={connecting.error ?? overview.data.reason} />
+      : !overview.data?.available ? <p role="alert">{connecting.error ?? overview.data?.reason} <button type="button" className="mma-link" onClick={overview.refresh}>Try again</button></p>
       : <>{adding ? <form className="mma-row" onSubmit={(event) => void add(event)}><input style={{ maxWidth: 320 }} autoFocus maxLength={120} aria-label="Project name" placeholder="Project name" value={name ?? ""} onChange={(event) => setName(event.target.value)} />
           <button type="submit" className="mma-btn mma-primary" disabled={change.busy || !name?.trim()}>Create project</button>{projects.length > 0 && <button type="button" className="mma-btn" onClick={() => { change.clear(); setName(null); }}>Cancel</button>}{change.error && <p role="alert" className="mma-error">{change.error}</p>}</form>
         : <div className="mma-row"><select className="mma-auto" aria-label="Project" value={project?.id} onChange={(event) => setChosen(event.target.value)}>{projects.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}</select>

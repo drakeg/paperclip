@@ -14,7 +14,7 @@ const priority = { type: "string", enum: [...PRIORITIES] };
 const manifest: PaperclipPluginManifestV1 = {
   id: PLUGIN_ID,
   apiVersion: 1,
-  version: "0.1.0",
+  version: "0.2.0",
   displayName: "Workstead",
   description: "Projects, tickets and documentation in your own Workstead, for people and agents.",
   author: "Mad Mallard Solutions",
@@ -23,11 +23,11 @@ const manifest: PaperclipPluginManifestV1 = {
   entrypoints: { worker: "./dist/worker.js", ui: "./dist/ui" },
   instanceConfigSchema: {
     type: "object",
-    required: ["worksteadUrl", "apiToken"],
+    required: ["worksteadUrl"],
     properties: {
-      worksteadUrl: { type: "string", title: "Workstead address", description: "As Paperclip's server reaches it. With both in Docker on one computer, use http://host.docker.internal:8094." },
-      apiToken: { type: "string", format: "secret-ref", title: "Workstead token", description: "In Workstead, open your workspace, then Integrations, and create a token with every permission you want people and agents to have here. Tokens last 90 days." },
-      openUrl: { type: "string", title: "Address for your browser (optional)", description: "Adds an Open Workstead button, for example http://localhost:8094." },
+      worksteadUrl: { type: "string", title: "Workstead address", description: "Your hosted Workstead, for example https://workstead.example.com." },
+      apiToken: { type: "string", format: "secret-ref", title: "Connection", description: "Filled in for you when you press Connect on the Workstead page." },
+      openUrl: { type: "string", title: "Address for your browser (optional)", description: "Only if your browser reaches Workstead at a different address than Paperclip does." },
     },
   },
   apps: [{
@@ -37,7 +37,7 @@ const manifest: PaperclipPluginManifestV1 = {
     methods: [{
       key: "default", transport: "plugin", auth: "none", ownershipModes: ["customer"], riskTier: "S2",
       whenToUse: "Track project work and documentation in Workstead.",
-      guidanceMd: "Set the Workstead address and token in the app's settings first. Then install this connection for the agents that should use Workstead.",
+      guidanceMd: "Press Connect on the Workstead page first. Then install this connection for the agents that should use Workstead.",
       tools: { kind: "static", list: [
         { name: "list_projects", displayName: "List projects", risk: "read", description: "List Workstead projects with their open and closed ticket counts.", parametersSchema: object({}) },
         { name: "create_project", displayName: "Create project", risk: "write", description: "Create a project. An existing project with the same name is returned instead of a second one.", parametersSchema: object({ name: text("Project name") }, ["name"]) },

@@ -8,19 +8,20 @@ Adds [Workstead](https://github.com/drakeg/workstead) projects, tickets and docu
 
 ## Set up
 
-1. Run a Workstead that has the projects API (`GET /api/v1/projects/`).
-2. In Workstead, open your workspace, then **Integrations**, and create a token. Pick only the permissions you want to allow here. Tokens last 90 days.
-3. Build the app: `pnpm --filter @madmallard/paperclip-plugin-workstead build`.
-4. In Paperclip, open Settings, then Plugins, and install **Workstead** (or install from this folder's path).
-5. In the app's settings, enter the Workstead address and add the token. It is stored as a company secret.
-6. To give agents the tools, add the **Workstead** connector and install it for them.
+1. Run a Workstead with the Connect button (`/connect/`) and create your admin account in it.
+2. Build the app: `pnpm --filter @madmallard/paperclip-plugin-workstead build`.
+3. In Paperclip, open Settings, then Plugins, and install **Workstead** (or install from this folder's path).
+4. Open **Workstead** in the sidebar, enter its address and press **Connect**. Sign in, pick a workspace, approve, and you're back in Paperclip.
+5. To give agents the tools, add the **Workstead** connector and install it for them.
 
-With both in Docker on one computer, the address is `http://host.docker.internal:8094`.
+There is no token to copy or renew. The connection is kept as an encrypted company secret, renews while it's in use, and ends when you press **Disconnect**.
+
+For a Workstead in Docker on the same computer as Paperclip, use `http://host.docker.internal:8094`, and `http://localhost:8094` as the browser address.
 
 ## Good to know
 
-- One token reaches one Workstead workspace, so each Paperclip company can use its own.
+- One connection reaches one Workstead workspace, so each Paperclip company can use its own.
 - When an agent names its Paperclip ticket, asking twice returns the same Workstead ticket.
 - Changes made from an outdated copy are refused, not saved over.
 - Nothing is copied between the two by itself. Agents and people choose what goes into Workstead.
-- The browser never sees the token; Paperclip's server makes the calls.
+- Paperclip's server makes the calls to Workstead. The browser only passes the new connection to Paperclip's secret store.
