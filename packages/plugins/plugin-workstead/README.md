@@ -12,10 +12,10 @@ Adds [Workstead](https://github.com/drakeg/workstead) projects, tickets and docu
 2. In Workstead, open your workspace, then **Integrations**, and create a token. Pick only the permissions you want to allow here. Tokens last 90 days.
 3. Build the app: `pnpm --filter @madmallard/paperclip-plugin-workstead build`.
 4. In Paperclip, open Settings, then Plugins, and install **Workstead** (or install from this folder's path).
-5. In the app's settings, enter the Workstead address and add the token. It is stored as a company secret.
+5. In the app's settings, enter the address of your hosted Workstead and add the token. It is stored as a company secret.
 6. To give agents the tools, add the **Workstead** connector and install it for them.
 
-With both in Docker on one computer, the address is `http://host.docker.internal:8094`.
+For a Workstead in Docker on the same computer as Paperclip, use `http://host.docker.internal:8094`, and `http://localhost:8094` as the browser address.
 
 ## Good to know
 

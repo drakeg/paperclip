@@ -37,7 +37,7 @@ describe("Workstead app", () => {
 
   it("shows projects, and says what is wrong when it can't", async () => {
     const { harness } = await start();
-    expect(await harness.getData("overview", { companyId })).toMatchObject({ available: true, space: "Studio", projects: [{ name: "Website" }] });
+    expect(await harness.getData("overview", { companyId })).toMatchObject({ available: true, openUrl: "http://work.test:8094", space: "Studio", projects: [{ name: "Website" }] });
     expect(calls[0]!.headers.get("authorization")).toBe("Bearer ws_test");
     fail = 401;
     expect(await harness.getData("overview", { companyId })).toMatchObject({ available: false, reason: expect.stringContaining("refused the token") });
@@ -86,6 +86,7 @@ describe("Workstead app", () => {
     expect(await check({ worksteadUrl: "nope", apiToken: secret })).toMatchObject({ ok: false });
     expect(await check({ worksteadUrl: "http://work.test" })).toMatchObject({ ok: false });
     fail = 401; expect(await check({ worksteadUrl: "http://work.test", apiToken: secret })).toMatchObject({ ok: true });
+    fail = 302; expect(await check({ worksteadUrl: "http://work.test", apiToken: secret })).toMatchObject({ ok: false, errors: [expect.stringContaining("finished being set up")] });
     fail = 404; expect(await check({ worksteadUrl: "http://work.test", apiToken: secret })).toMatchObject({ ok: false, errors: [expect.stringContaining("Update Workstead")] });
   });
 });

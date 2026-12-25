@@ -16,7 +16,7 @@ export function createPlugin(request: typeof fetch = fetch) {
     const url = webAddress(config.worksteadUrl);
     if (!url || !config.apiToken) return null;
     const token = await ctx.secrets.resolve(config.apiToken as EnvSecretRefBinding, { companyId, configPath: "apiToken" });
-    return { service: workstead(url, token, request), openUrl: webAddress(config.openUrl) };
+    return { service: workstead(url, token, request), openUrl: webAddress(config.openUrl) ?? url };
   }
   async function board(ctx: PluginContext, params: Params) {
     const found = await open(ctx, text(params.companyId));
@@ -110,10 +110,11 @@ export function createPlugin(request: typeof fetch = fetch) {
       if (!config.apiToken) return { ok: false, errors: ["Add a Workstead token."] };
       try {
         // Without the token, Workstead's own API answers 401. The page checks the token itself.
-        const response = await request(`${url}/api/v1/projects/`, { redirect: "error", signal: AbortSignal.timeout(8_000) });
+        const response = await request(`${url}/api/v1/projects/`, { redirect: "manual", signal: AbortSignal.timeout(8_000) });
         if (response.status === 401) return { ok: true };
+        if (response.status >= 300 && response.status < 400) return { ok: false, errors: ["That Workstead isn't finished being set up, or the address redirects. Open it in your browser first."] };
         return { ok: false, errors: [response.status === 404 ? "That address answered, but its Workstead has no projects API. Update Workstead first." : `That address answered, but not like Workstead (${response.status}).`] };
-      } catch { return { ok: false, errors: ["Workstead didn't answer at that address. If Paperclip runs in Docker, localhost means Paperclip's own container; try http://host.docker.internal:8094."] }; }
+      } catch { return { ok: false, errors: ["Workstead didn't answer at that address. Check that it opens in your browser. If both run in Docker on one computer, use http://host.docker.internal and its port."] }; }
     },
   });
 }

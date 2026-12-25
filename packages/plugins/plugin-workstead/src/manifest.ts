@@ -14,7 +14,7 @@ const priority = { type: "string", enum: [...PRIORITIES] };
 const manifest: PaperclipPluginManifestV1 = {
   id: PLUGIN_ID,
   apiVersion: 1,
-  version: "0.1.0",
+  version: "0.1.1",
   displayName: "Workstead",
   description: "Projects, tickets and documentation in your own Workstead, for people and agents.",
   author: "Mad Mallard Solutions",
@@ -25,9 +25,9 @@ const manifest: PaperclipPluginManifestV1 = {
     type: "object",
     required: ["worksteadUrl", "apiToken"],
     properties: {
-      worksteadUrl: { type: "string", title: "Workstead address", description: "As Paperclip's server reaches it. With both in Docker on one computer, use http://host.docker.internal:8094." },
+      worksteadUrl: { type: "string", title: "Workstead address", description: "Your hosted Workstead, for example https://workstead.example.com." },
       apiToken: { type: "string", format: "secret-ref", title: "Workstead token", description: "In Workstead, open your workspace, then Integrations, and create a token with every permission you want people and agents to have here. Tokens last 90 days." },
-      openUrl: { type: "string", title: "Address for your browser (optional)", description: "Adds an Open Workstead button, for example http://localhost:8094." },
+      openUrl: { type: "string", title: "Address for your browser (optional)", description: "Only if your browser reaches Workstead at a different address than Paperclip does." },
     },
   },
   apps: [{
