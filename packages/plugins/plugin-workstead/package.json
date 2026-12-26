@@ -1,6 +1,6 @@
 {
   "name": "@madmallard/paperclip-plugin-workstead",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "private": true,
   "description": "Projects, tickets and documentation in your own Workstead, for people and agents.",
