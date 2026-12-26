@@ -84,6 +84,18 @@ export function workstead(url: string, token: string, request: typeof fetch = fe
     async tickets(projectId: string, status?: Status) {
       return (await all<Ticket>(`/tasks/?project_id=${projectId}${status ? `&status=${status}` : ""}`)).items;
     },
+    /** Tickets linked to another service, optionally only those changed since a time. */
+    async linkedTickets(provider: string, since: string | null) {
+      return (await all<Ticket>(`/tasks/?provider=${provider}${since ? `&updated_since=${encodeURIComponent(since)}` : ""}`)).items;
+    },
+    async linkTicket(id: string, provider: string, externalId: string) {
+      try { return (await call<{ item: Ticket }>(`/tasks/${id}/references/${provider}/`, { method: "PUT", body: { external_id: externalId, url: "" } })).item; }
+      catch (error) {
+        if (error instanceof WorksteadError && error.status === 409) throw new WorksteadError(`${externalId} is already linked to another ticket`, 409);
+        throw error;
+      }
+    },
+    async unlinkTicket(id: string, provider: string) { await call(`/tasks/${id}/references/${provider}/`, { method: "DELETE" }); },
     async ticket(id: string) { return (await call<{ item: Ticket }>(`/tasks/${id}/`)).item; },
     /** With a Paperclip ticket named, asking twice returns the same Workstead ticket. */
     async createTicket(projectId: string, change: TicketChange, paperclipTicket?: string) {

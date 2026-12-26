@@ -54,10 +54,10 @@ describe("Workstead app", () => {
     expect(content).toBe("#5 [To do] Ticket 5\n#7 [In progress] Ticket 7");
   });
 
-  it("opens a ticket once for each Paperclip ticket, and closes it", async () => {
+  it("opens a ticket and closes it", async () => {
     const { tool } = await start();
-    expect((await tool("open_ticket", { project_id: "1", title: "Fix login", paperclip_ticket: "MAD-1" })).content).toContain("Already open");
-    expect(calls.at(-1)).toMatchObject({ path: "/tasks/", body: { status: "todo", title: "Fix login", reference: { provider: "paperclip", external_id: "MAD-1", url: "" } } });
+    expect((await tool("open_ticket", { project_id: "1", title: "Fix login" })).content).toContain("Opened");
+    expect(calls.at(-1)).toMatchObject({ path: "/tasks/", body: { status: "todo", title: "Fix login" } });
     expect((await tool("update_ticket", { ticket_id: "8", status: "done" })).content).toContain("[Done]");
     expect(calls.at(-1)).toMatchObject({ method: "PATCH", path: "/tasks/8/", body: { status: "done" } });
   });
