@@ -1,0 +1,42 @@
+#!/bin/sh
+# Folder protection for local OpenCode agents. Set the agent's `command` to this file.
+# The whole system is read-only except the task folder, /tmp and OpenCode's own state.
+# Paperclip's secrets, logins and database are hidden. If the sandbox cannot start,
+# the run fails; it never falls back to running unprotected.
+set -eu
+work=$(pwd -P); data=${PAPERCLIP_HOME:-/paperclip}; home=${HOME:-$data}; inst=$data/instances/default
+case "$work" in
+  "$inst"/projects/*|"$inst"/workspaces/*|"$inst"/isolated-workspaces/*|"$inst"/isolated-workspace-attempts/*) ;;
+  "$inst"|"$inst"/*|"$data"|/) echo "opencode-protected: refusing to open $work for writing" >&2; exit 78 ;;
+  "$data"/*|/tmp/*) ;;
+  *) echo "opencode-protected: $work is not a task folder" >&2; exit 78 ;;
+esac
+real=$(command -v opencode)
+set -- -- "$real" "$@"
+hide_dir() { [ ! -d "$1" ] || set_args="$set_args --tmpfs $1"; }
+set_args=""
+for d in secrets db ai-local-logins data/backups; do hide_dir "$inst/$d"; done
+for d in "$data/github" "$data/.codex" "$data/.claude"; do hide_dir "$d"; done
+for f in "$data/auth.json" "$data/.claude.json"; do [ ! -f "$f" ] || set_args="$set_args --ro-bind /dev/null $f"; done
+# The shared folder's own scripts and instructions run outside this sandbox.
+if [ "$work" = "$data/workers" ]; then
+  for f in "$work/AGENTS.md" "$work"/*.py "$work"/*.sh; do [ ! -f "$f" ] || set_args="$set_args --ro-bind $f $f"; done
+fi
+# Commits need the repository's git folder; its hooks and config stay read-only.
+git_args=""
+if g=$(git -C "$work" rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
+  case "$g" in
+    "$data"/*/.git|/tmp/*/.git)
+      git_args="--bind $g $g"
+      for p in hooks config; do [ ! -e "$g/$p" ] || git_args="$git_args --ro-bind $g/$p $g/$p"; done ;;
+  esac
+fi
+state=""
+for d in "$home/.cache" "$home/.local/share/opencode" "$home/.local/state/opencode"; do mkdir -p "$d"; state="$state --bind $d $d"; done
+case "${XDG_CONFIG_HOME:-}" in "$data"/*) state="$state --bind $XDG_CONFIG_HOME $XDG_CONFIG_HOME" ;; esac
+# Paths above contain no spaces: Paperclip builds them from ids and fixed names.
+case "$work$home$data" in *[[:space:]]*) echo "opencode-protected: paths with spaces are not supported" >&2; exit 78 ;; esac
+sandbox=$(dirname -- "$0")/bwrap; [ -x "$sandbox" ] || sandbox=bwrap
+# shellcheck disable=SC2086
+exec "$sandbox" --die-with-parent --ro-bind / / --dev-bind /dev /dev --bind /tmp /tmp \
+  $state --bind "$work" "$work" $git_args $set_args --chdir "$work" "$@"

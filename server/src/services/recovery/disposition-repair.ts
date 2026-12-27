@@ -15,7 +15,12 @@ import { parseIssueExecutionState } from "../issue-execution-policy.js";
 
 const ACTIVE_RUN_STATUSES = ["queued", "running", "scheduled_retry"] as const;
 
-export const DISPOSITION_REPAIR_MAX_ATTEMPTS = 5;
+/** Every attempt is a full agent run. An install can lower the budget, never raise it. */
+export function dispositionRepairMaxAttempts(configured = process.env.PAPERCLIP_DISPOSITION_REPAIR_MAX_ATTEMPTS) {
+  const value = Number(configured?.trim() || 5);
+  return Number.isInteger(value) && value >= 1 && value <= 5 ? value : 5;
+}
+export const DISPOSITION_REPAIR_MAX_ATTEMPTS = dispositionRepairMaxAttempts();
 export const DISPOSITION_REPAIR_BASE_DELAYS_MS = [0, 60_000, 120_000, 240_000, 480_000] as const;
 
 type DispositionRepairIssue = Pick<

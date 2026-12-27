@@ -12,7 +12,7 @@ import { deliveredQueuedCommentIds } from "../queued-comment-delivery.js";
 import { hasAutomaticInteractionDeliveryHold, INTERACTION_DELIVERY_DENIED, recheckQueuedRunInteractions, withInteractionDeliveryOrigin } from "../agent-interaction-delivery.js";
 import { deferredWorkIntentWait } from "../work-intent-outbox.js";
 import { notifyIssueGraphRecovery } from "../issue-recovery-notifications.js";
-import { createHeartbeatTimerPolicy } from "./timer-policy.js";
+import { createHeartbeatTimerPolicy, ISSUE_DAILY_RUN_LIMIT } from "./timer-policy.js";
 import { QUEUED_RUN_AGING_MS, RECOVERY_WAKE_REASONS, createQueuedRunDispatcher, hasQueuedRunAged, isPersonRequestedRun, queuedRunDispatchClass } from "./queued-run-dispatch-order.js";
 import { reserveAutomaticRunStart } from "../recovery/automatic-run-brake.js";
 import { queuedRunDispatchFacts } from "./queued-run-line.js";
@@ -513,7 +513,7 @@ export function createHeartbeatQueue(db: Db, dependencies: HeartbeatQueueDepende
 
   const isRunAdmissionClosed = () => isStartAdmissionClosed() || isReattachPhaseActive();
 
-  const { parseHeartbeatPolicy, getHeartbeatDailyCapBlock, hasActionableTimerWork, nextTimerHeartbeatAt } = createHeartbeatTimerPolicy(db);
+  const { parseHeartbeatPolicy, getHeartbeatDailyCapBlock, getIssueDailyRunCapBlock, hasActionableTimerWork, nextTimerHeartbeatAt } = createHeartbeatTimerPolicy(db);
 
   // claimQueuedRun works from the caller's copy of a queued run. Another
   // dispatcher (an overlapping server during a swap) may have started and even
@@ -524,6 +524,13 @@ export function createHeartbeatQueue(db: Db, dependencies: HeartbeatQueueDepende
     return write.updated ? write.run : null;
   }
 
+  async function wasWokenByUser(run: typeof heartbeatRuns.$inferSelect) {
+    if (!run.wakeupRequestId) return false;
+    const [wake] = await db.select({ actor: agentWakeupRequests.requestedByActorType }).from(agentWakeupRequests)
+      .where(eq(agentWakeupRequests.id, run.wakeupRequestId)).limit(1);
+    return wake?.actor === "user";
+  }
+
   async function cancelQueuedRunForHeartbeatDailyCap(
     run: typeof heartbeatRuns.$inferSelect,
     dailyCapBlock: NonNullable<
@@ -531,8 +538,9 @@ export function createHeartbeatQueue(db: Db, dependencies: HeartbeatQueueDepende
     >,
   ) {
     const now = new Date();
-    const reason =
-      "Cancelled because the agent reached a per-day heartbeat budget cap before adapter invocation";
+    const reason = dailyCapBlock.reason === ISSUE_DAILY_RUN_LIMIT
+      ? "Cancelled because this task reached its daily limit of automatic runs before adapter invocation"
+      : "Cancelled because the agent reached a per-day heartbeat budget cap before adapter invocation";
     const cancelled = await cancelRunIfStillQueued(run.id, {
       finishedAt: now,
       error: reason,
@@ -1212,6 +1220,14 @@ export function createHeartbeatQueue(db: Db, dependencies: HeartbeatQueueDepende
     }
 
     const issueId = readNonEmptyString(context.issueId);
+    if (issueId) {
+      const issueCapBlock = await getIssueDailyRunCapBlock(agent, parseHeartbeatPolicy(agent), issueId, { excludeRunId: run.id });
+      // A person pressing Retry or commenting may always start the task again.
+      if (issueCapBlock && !(await wasWokenByUser(run))) {
+        await cancelQueuedRunForHeartbeatDailyCap(run, issueCapBlock);
+        return null;
+      }
+    }
     if (issueId && activeRunExecutions.size > 0) {
       // Native finalization publishes success before workspace synchronization,
       // provider suspension, and lease release finish. A queued comment must

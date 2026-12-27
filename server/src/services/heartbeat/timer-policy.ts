@@ -5,6 +5,9 @@ import { asBoolean, asNumber, parseObject } from "../../adapters/utils.js";
 import { isHeartbeatWakeOnDemandEnabled } from "../heartbeat-policy.js";
 import { nonIdleSlackIssueCondition } from "../slack-conversation-state.js";
 
+/** Stranded-work recovery hands a task refused for this reason to the board instead of retrying it. */
+export const ISSUE_DAILY_RUN_LIMIT = "heartbeat.issue_daily_run_limit";
+
 const HEARTBEAT_MAX_CONCURRENT_RUNS_DEFAULT = AGENT_DEFAULT_MAX_CONCURRENT_RUNS;
 const HEARTBEAT_MAX_CONCURRENT_RUNS_MIN = 1;
 const HEARTBEAT_MAX_CONCURRENT_RUNS_MAX = 50;
@@ -44,7 +47,8 @@ export function heartbeatTimerPolicyIsWellFormed(agent: typeof agents.$inferSele
     if (heartbeat[key] !== undefined && typeof heartbeat[key] !== "boolean") return false;
   }
   for (const key of ["intervalSec", "maxConcurrentRuns", "maxDailyRuns", "dailyRunLimit", "dailyRunCap", "maxRunsPerDay",
-    "maxDailyCostCents", "dailyCostCentsLimit", "dailySpendCentsLimit", "dailyBudgetCents"]) {
+    "maxDailyCostCents", "dailyCostCentsLimit", "dailySpendCentsLimit", "dailyBudgetCents",
+    "maxDailyTokens", "maxDailyRunsPerIssue"]) {
     const v = heartbeat[key];
     if (v !== undefined && v !== null && v !== "" && (typeof v !== "number" || !Number.isFinite(v) || v < 0)) return false;
   }
@@ -83,6 +87,10 @@ export function parseHeartbeatPolicy(agent: typeof agents.$inferSelect) {
         heartbeat.dailySpendCentsLimit ??
         heartbeat.dailyBudgetCents,
     ),
+    // Subscription runs cost 0 cents, so only a token limit can bound them.
+    maxDailyTokens: normalizeOptionalNonNegativeInteger(heartbeat.maxDailyTokens),
+    // Automatic runs per task per day, by any agent. Stops repair and handoff loops.
+    maxDailyRunsPerIssue: normalizeOptionalNonNegativeInteger(heartbeat.maxDailyRunsPerIssue),
   };
 }
 
@@ -137,8 +145,10 @@ function actionableConditions(scope: SQL) {
   return and(scope, isNull(issues.assigneeUserId), isNull(issues.hiddenAt),
     inArray(issues.status, [...TIMER_ACTIONABLE_ISSUE_STATUSES]), isNull(issues.conversationAgentId), nonIdleSlackIssueCondition());
 }
-export function heartbeatDailyCapFromTotals(policy: TimerPolicy, totals: { runs?: number; cost?: string },
+export function heartbeatDailyCapFromTotals(policy: TimerPolicy, totals: { runs?: number; cost?: string; tokens?: number },
   checks: { checkRunCap?: boolean; checkCostCap?: boolean } = {}): DailyCap {
+  if (totals.tokens !== undefined && policy.maxDailyTokens !== null && totals.tokens >= policy.maxDailyTokens)
+    return { reason: "heartbeat.daily_token_limit", observed: totals.tokens, limit: policy.maxDailyTokens };
   if (checks.checkRunCap !== false && policy.maxDailyRuns !== null && (totals.runs ?? 0) >= policy.maxDailyRuns)
     return { reason: "heartbeat.daily_run_limit", observed: totals.runs ?? 0, limit: policy.maxDailyRuns };
   if (checks.checkCostCap !== false && policy.maxDailyCostCents !== null
@@ -172,9 +182,28 @@ export function createHeartbeatTimerPolicy(db: Pick<Db, "select">) {
     if (options.checkCostCap !== false && policy.maxDailyCostCents !== null) {
       const [row] = await client.select({ total: sql<string>`coalesce(sum(${costEvents.costCents}), 0)::text` }).from(costEvents)
         .where(dailyCostConditions(and(eq(costEvents.companyId, agent.companyId), eq(costEvents.agentId, agent.id))!, now));
-      return heartbeatDailyCapFromTotals(policy, { cost: String(row?.total ?? 0) }, { checkRunCap: false });
+      const cap = heartbeatDailyCapFromTotals(policy, { cost: String(row?.total ?? 0) }, { checkRunCap: false });
+      if (cap) return cap;
+    }
+    if (options.checkCostCap !== false && policy.maxDailyTokens !== null) {
+      const [row] = await client.select({ total: sql<string>`coalesce(sum(${costEvents.inputTokens}::bigint
+          + ${costEvents.cachedInputTokens}::bigint + ${costEvents.outputTokens}::bigint), 0)::text` }).from(costEvents)
+        .where(dailyCostConditions(and(eq(costEvents.companyId, agent.companyId), eq(costEvents.agentId, agent.id))!, now));
+      return heartbeatDailyCapFromTotals(policy, { tokens: Number(row?.total ?? 0) }, { checkRunCap: false, checkCostCap: false });
     }
     return null;
+  }
+  /** Counts every agent's runs on the task, so two agents handing it back and forth also stop. */
+  async function getIssueDailyRunCapBlock(agent: TimerAgent, policy: TimerPolicy, issueId: string,
+    options: { excludeRunId?: string | null; now?: Date } = {}): Promise<DailyCap> {
+    if (policy.maxDailyRunsPerIssue === null) return null;
+    const [row] = await db.select({ total: sql<number>`count(*)::integer` }).from(heartbeatRuns)
+      .where(dailyRunConditions(and(eq(heartbeatRuns.companyId, agent.companyId),
+        sql`${heartbeatRuns.contextSnapshot} ->> 'issueId' = ${issueId}`,
+        options.excludeRunId ? sql`${heartbeatRuns.id} <> ${options.excludeRunId}` : undefined)!, options.now ?? new Date()));
+    const observed = Number(row?.total ?? 0);
+    return observed >= policy.maxDailyRunsPerIssue
+      ? { reason: ISSUE_DAILY_RUN_LIMIT, observed, limit: policy.maxDailyRunsPerIssue } : null;
   }
   async function hasActionableTimerWork(agent: TimerAgent) {
     const rows = await db.select({ id: issues.id }).from(issues)
@@ -262,6 +291,6 @@ export function createHeartbeatTimerPolicy(db: Pick<Db, "select">) {
   async function nextTimerHeartbeatAt(agent: TimerAgent, now = new Date()): Promise<number | null> {
     return (await readTimerHeartbeatSchedule(agent, now)).deadline;
   }
-  return { parseHeartbeatPolicy, getHeartbeatDailyCapBlock, hasActionableTimerWork, nextTimerHeartbeatAt,
+  return { parseHeartbeatPolicy, getHeartbeatDailyCapBlock, getIssueDailyRunCapBlock, hasActionableTimerWork, nextTimerHeartbeatAt,
     readTimerHeartbeatSchedule, readTimerHeartbeatSchedules };
 }

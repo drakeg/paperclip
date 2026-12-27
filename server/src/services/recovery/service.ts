@@ -231,6 +231,7 @@ import {
   dispositionRepairDelayMs,
   DISPOSITION_REPAIR_MAX_ATTEMPTS,
 } from "./disposition-repair.js";
+import { ISSUE_DAILY_RUN_LIMIT } from "../heartbeat/timer-policy.js";
 import {
   createActiveRunWatchdog,
   WatchdogDecisionApplicationError,
@@ -663,6 +664,7 @@ const NON_RETRYABLE_CONTINUATION_ERROR_CODES = new Set<string>([
   "budget_blocked",
   "budget_exhausted",
   "issue_paused",
+  ISSUE_DAILY_RUN_LIMIT,
   "issue_dependencies_blocked",
   // This is the fail-closed fallback for exceptions raised before an adapter
   // process starts. Known transient preflight failures use dedicated bounded
