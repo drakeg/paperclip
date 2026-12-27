@@ -228,6 +228,15 @@ const support = external ? { supported: true } : await getEmbeddedPostgresTestSu
       expect(await agentExecutionStopBlocker(db, [agent.id])).toBe("legacy_stop_unproven");
     });
 
+    it.each(["legacy_disposition_repair_suppressed", "issue_not_in_progress"])("accepts a run refused before dispatch: %s", async errorCode => {
+      const { agent, run } = await settledFixture();
+      await db.update(heartbeatRuns).set({ errorCode, resultJson: {} }).where(eq(heartbeatRuns.id, run.id));
+      expect(await agentExecutionStopBlocker(db, [agent.id])).toBeNull();
+      await db.insert(heartbeatRunEvents).values({ companyId: run.companyId, agentId: agent.id, runId: run.id,
+        seq: 1, eventType: "adapter.invoke" });
+      expect(await agentExecutionStopBlocker(db, [agent.id])).toBe("legacy_stop_unproven");
+    });
+
     it("still blocks when an execution event contradicts the receipt", async () => {
       const { agent, run } = await settledFixture();
       await db.insert(heartbeatRunEvents).values({ companyId: run.companyId, agentId: agent.id, runId: run.id,
