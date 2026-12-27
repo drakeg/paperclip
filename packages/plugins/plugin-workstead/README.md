@@ -4,6 +4,7 @@ Adds [Workstead](https://github.com/drakeg/workstead) projects, tickets and docu
 
 - **Tickets**: a board for each project; open, start, close and reopen
 - **Documentation**: read and edit project documents in Markdown, with every version kept in Workstead
+- **Linked tasks**: open or link a ticket from a Paperclip task, and closing either one closes the other
 - **Agent tools**: `list_projects`, `create_project`, `list_tickets`, `read_ticket`, `open_ticket`, `update_ticket`, `list_docs`, `read_doc`, `write_doc`, for the agents you choose
 
 ## Set up
@@ -21,7 +22,11 @@ For a Workstead in Docker on the same computer as Paperclip, use `http://host.do
 ## Good to know
 
 - One connection reaches one Workstead workspace, so each Paperclip company can use its own.
-- When an agent names its Paperclip ticket, asking twice returns the same Workstead ticket.
+- A task has one ticket. When an agent names its Paperclip task, asking twice returns the same ticket.
+- When you link a ticket, it takes the task's status. After that, closing or reopening either one does the same to the other. A reopened ticket puts its task back to To do.
+- A task's progress shows on its ticket. Moving an open ticket between columns doesn't change the task, so it never starts an agent.
+- Agents can't close a linked ticket while its task is open, because that would skip the task's review. They finish the task instead.
+- A change made in Paperclip reaches Workstead right away. One made on the Workstead site takes up to 15 minutes, or until you open the task or its board in Paperclip. Paperclip checks only while a linked ticket is open; reopening the last closed one shows up when you open it in Paperclip.
 - Changes made from an outdated copy are refused, not saved over.
-- Nothing is copied between the two by itself. Agents and people choose what goes into Workstead.
+- Apart from the status of linked tickets, nothing is copied between the two by itself. Agents and people choose what goes into Workstead.
 - Paperclip's server makes the calls to Workstead. The browser only passes the new connection to Paperclip's secret store.

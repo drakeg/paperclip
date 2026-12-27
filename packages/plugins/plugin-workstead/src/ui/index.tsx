@@ -4,6 +4,8 @@ import { PRIORITIES, STATUS_LABEL, STATUSES, type Doc, type Overview, type Proje
 import { ConnectForm, DisconnectButton, useConnectReturn } from "./connection.js";
 import { styles } from "./styles.js";
 
+export { TaskTicket } from "./task-ticket.js";
+
 const problem = (error: unknown) => error instanceof Error ? error.message : (error as { message?: string } | null)?.message ?? "Something went wrong";
 const openCount = (project: Project) => project.tasks.backlog + project.tasks.todo + project.tasks.doing;
 const DONE_SHOWN = 10;

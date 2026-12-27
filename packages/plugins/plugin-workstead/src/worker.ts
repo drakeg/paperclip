@@ -1,5 +1,6 @@
 import { definePlugin, runWorker, type EnvSecretRefBinding, type PluginContext, type ToolRunContext } from "@paperclipai/plugin-sdk";
 import { connections } from "./connect.js";
+import { links, type Links } from "./links.js";
 import { APP_SLUG } from "./manifest.js";
 import { STATUS_LABEL, type Doc, type Overview, type Ticket } from "./types.js";
 import { recordId, ticketChange, webAddress, workstead, WorksteadError, type Workstead } from "./workstead.js";
@@ -26,7 +27,7 @@ export function createPlugin(request: typeof fetch = fetch) {
     return found.service;
   }
 
-  const tools: Record<string, (service: Workstead, input: Params) => Promise<string>> = {
+  const tools: Record<string, (service: Workstead, input: Params, linked: Links, companyId: string) => Promise<string>> = {
     async list_projects(service) {
       const { projects } = await service.projects();
       return projects.map((project) => `#${project.id} ${project.name}: ${project.tasks.backlog + project.tasks.todo + project.tasks.doing} open, ${project.tasks.done} closed, ${project.pages} documents`).join("\n") || "No projects yet.";
@@ -42,11 +43,16 @@ export function createPlugin(request: typeof fetch = fetch) {
       const linked = ticket.references.map((reference) => `${reference.provider} ${reference.external_id}`).join(", ");
       return `${line(ticket)}\nProject #${ticket.project_id}${linked ? `\nLinked to ${linked}` : ""}\n\n${ticket.description || "No description."}`;
     },
-    async open_ticket(service, input) {
-      const { item, replayed } = await service.createTicket(recordId(input.project_id, "project_id"), ticketChange(input), text(input.paperclip_ticket).slice(0, 160) || undefined);
+    async open_ticket(service, input, linked, companyId) {
+      const project = recordId(input.project_id, "project_id"), change = ticketChange(input), task = text(input.paperclip_ticket);
+      const { item, replayed } = task ? await linked.open(companyId, service, task, project, change) : await service.createTicket(project, change);
       return `${replayed ? "Already open" : "Opened"}: ${line(item)}`;
     },
-    async update_ticket(service, input) { return `Updated: ${line(await service.updateTicket(recordId(input.ticket_id, "ticket_id"), ticketChange(input)))}`; },
+    async update_ticket(service, input, linked, companyId) {
+      const id = recordId(input.ticket_id, "ticket_id"), change = ticketChange(input);
+      if (change.status) await linked.agentMayMove(companyId, await service.ticket(id), change.status);
+      return `Updated: ${line(await service.updateTicket(id, change))}`;
+    },
     async list_docs(service, input) {
       const docs = await service.docs(recordId(input.project_id, "project_id"));
       return docs.map((doc) => `#${doc.id} ${doc.title}`).join("\n") || "No documents.";
@@ -67,6 +73,16 @@ export function createPlugin(request: typeof fetch = fetch) {
 
   return definePlugin({
     async setup(ctx) {
+      const linked = links(ctx, async (companyId) => (await open(ctx, companyId))?.service ?? null);
+      ctx.events.on("issue.updated", async (event) => { if (event.entityId) await linked.taskChanged(event.companyId, event.entityId); });
+      ctx.jobs.register("check-linked-tickets", async () => {
+        for (const { id } of await ctx.companies.list()) await linked.check(id).catch((error: unknown) => ctx.logger.warn("Couldn't check linked tickets", { companyId: id, reason: error instanceof Error ? error.message : "unknown" }));
+      });
+      ctx.data.register("task-ticket", async (params) => {
+        const companyId = text(params.companyId);
+        const connected = Boolean(await open(ctx, companyId));
+        return { connected, ...await linked.show(companyId, text(params.issueId)) };
+      });
       ctx.data.register("overview", async (params): Promise<Overview> => {
         const found = await open(ctx, text(params.companyId));
         if (!found) return { configured: false, available: false, reason: null, needsConnect: true, address: webAddress((await ctx.config.get(text(params.companyId))).worksteadUrl), openUrl: null, space: null, projects: [] };
@@ -78,7 +94,12 @@ export function createPlugin(request: typeof fetch = fetch) {
           return { configured: true, available: false, reason, needsConnect: error.status === 401, address: found.address, openUrl: found.openUrl, space: null, projects: [] };
         }
       });
-      ctx.data.register("tickets", async (params): Promise<Ticket[]> => params.project ? (await board(ctx, params)).tickets(recordId(params.project, "Project")) : []);
+      ctx.data.register("tickets", async (params): Promise<Ticket[]> => {
+        if (!params.project) return [];
+        const service = await board(ctx, params), tickets = await service.tickets(recordId(params.project, "Project"));
+        await linked.ticketsSeen(text(params.companyId), service, tickets);
+        return tickets;
+      });
       ctx.data.register("docs", async (params): Promise<Doc[]> => params.project ? (await board(ctx, params)).docs(recordId(params.project, "Project")) : []);
 
       const action = (key: string, work: (service: Workstead, params: Params) => Promise<unknown>) => ctx.actions.register(key, async (params, { actor }) => {
@@ -101,7 +122,14 @@ export function createPlugin(request: typeof fetch = fetch) {
       });
       action("create-project", (service, params) => service.createProject(text(params.name)));
       action("create-ticket", async (service, params) => (await service.createTicket(recordId(params.project, "Project"), ticketChange(params.change as Params ?? {}))).item);
-      action("update-ticket", (service, params) => service.updateTicket(recordId(params.ticket, "Ticket"), ticketChange(params.change as Params ?? {}), text(params.seen) || undefined));
+      action("update-ticket", async (service, params) => {
+        const ticket = await service.updateTicket(recordId(params.ticket, "Ticket"), ticketChange(params.change as Params ?? {}), text(params.seen) || undefined);
+        await linked.ticketsSeen(text(params.companyId), service, [ticket]);
+        return ticket;
+      });
+      action("open-task-ticket", async (service, params) => (await linked.open(text(params.companyId), service, params.issueId, recordId(params.project, "Project"))).item);
+      action("link-ticket", (service, params) => linked.link(text(params.companyId), service, params.issueId, text(params.ticket).replace(/^#/, "")));
+      action("unlink-ticket", async (service, params) => { await linked.unlink(text(params.companyId), service, params.issueId); return { unlinked: true }; });
       action("save-doc", (service, params) => {
         const project = recordId(params.project, "Project"), title = text(params.title), body = typeof params.body === "string" ? params.body : "";
         return params.doc ? service.updateDoc(project, recordId(params.doc, "Document"), { title, body, version: Number(params.version) }) : service.createDoc(project, title, body);
@@ -110,7 +138,7 @@ export function createPlugin(request: typeof fetch = fetch) {
       for (const [name, tool] of Object.entries(tools)) ctx.connectors.register(APP_SLUG, name, async (params, run: ToolRunContext) => {
         try {
           const found = await open(ctx, run.companyId);
-          return found ? { content: await tool(found.service, (params ?? {}) as Params) } : { error: "Workstead is not set up. Carry on without it." };
+          return found ? { content: await tool(found.service, (params ?? {}) as Params, linked, run.companyId) } : { error: "Workstead is not set up. Carry on without it." };
         } catch (error) {
           if (error instanceof WorksteadError) return { error: error.message };
           throw error;
