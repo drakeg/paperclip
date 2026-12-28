@@ -16,12 +16,21 @@ import { hasRequiredWorkspaceRecovery } from "./workspace-restore-recovery-state
  * gets an `acknowledged` receipt, so read the settlement itself; otherwise one
  * system cancellation blocks the agent's pause and resume forever. Any retained
  * trace of execution overrides the receipt.
+ *
+ * A run stopped while it waited for the local model has no preparation receipt:
+ * the adapter itself returned the "never started" result, and it copies the
+ * session it would have resumed. That result is the proof, if nothing contradicts it.
  */
+/** Written only by checks that refuse a run before it is dispatched, without a preparation receipt. */
+const REFUSED_BEFORE_DISPATCH = new Set(["legacy_disposition_repair_suppressed", "issue_not_in_progress"]);
+const LOCAL_MODEL_QUEUE_STOP = "Run stopped while waiting for its turn on the local model";
 async function hasSettledPreparation(db: Db, run: typeof heartbeatRuns.$inferSelect): Promise<boolean> {
   const recovery = run.resultJson?.executionRecovery as Record<string, unknown> | undefined;
-  if (run.executionStage !== "settled" || recovery?.kind !== "bootstrap" || recovery.providerWorkStarted !== false
-    || typeof recovery.preparationSettledAt !== "string" || !run.finishedAt
-    || run.processStartedAt || run.sessionIdAfter || run.nativeIssueId || run.nativeSessionId
+  const stoppedInLocalQueue = run.error === LOCAL_MODEL_QUEUE_STOP && run.errorCode === "cancelled";
+  const refused = !recovery && REFUSED_BEFORE_DISPATCH.has(run.errorCode ?? "");
+  if (run.executionStage !== "settled" || (!refused && (recovery?.kind !== "bootstrap" || recovery.providerWorkStarted !== false))
+    || (typeof recovery?.preparationSettledAt !== "string" && !stoppedInLocalQueue && !refused) || !run.finishedAt
+    || run.processStartedAt || (run.sessionIdAfter && !(stoppedInLocalQueue && run.sessionIdAfter === run.sessionIdBefore)) || run.nativeIssueId || run.nativeSessionId
     || run.runnerProfileJson?.nativeExecutionInput != null
     || run.resultJson?.workspaceRestoreFailure != null || hasRequiredWorkspaceRecovery(run.resultJson)) return false;
   const [execution] = await db.select({ id: heartbeatRunEvents.id }).from(heartbeatRunEvents).where(and(

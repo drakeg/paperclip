@@ -22,6 +22,7 @@ import {
   issueComments,
   issueDocuments,
   issueThreadInteractions,
+  issueRecoveryActions,
   issues,
 } from "@paperclipai/db";
 import { ISSUE_CONTINUATION_SUMMARY_DOCUMENT_KEY } from "@paperclipai/shared";
@@ -1685,6 +1686,52 @@ describeEmbeddedPostgres("heartbeat stale queued-run invalidation", () => {
     });
     expect(wakeup).toMatchObject({ status: "skipped" });
     expect(issue?.executionRunId).toBeNull();
+  });
+
+  async function seedQueuedIssueRun(heartbeatConfig: Record<string, unknown>, requestedByActorType: "user" | "system") {
+    const { companyId, agentId } = await seedCompanyAndAgent({ heartbeatConfig });
+    const issueId = randomUUID(), wakeupRequestId = randomUUID(), queuedRunId = randomUUID(), pastRunId = randomUUID();
+    await db.insert(heartbeatRuns).values({ id: pastRunId, companyId, agentId, invocationSource: "automation", triggerDetail: "system",
+      status: "succeeded", createdAt: new Date(), startedAt: new Date(), finishedAt: new Date(), contextSnapshot: { issueId } });
+    await db.insert(agentWakeupRequests).values({ id: wakeupRequestId, companyId, agentId, source: "automation", triggerDetail: "system",
+      reason: "issue_assigned", payload: { issueId }, status: "queued", requestedByActorType });
+    await db.insert(heartbeatRuns).values({ id: queuedRunId, companyId, agentId, invocationSource: "automation", triggerDetail: "system",
+      status: "queued", wakeupRequestId, contextSnapshot: { issueId } });
+    await db.insert(issues).values({ id: issueId, companyId, title: "Looping work", status: "in_progress", priority: "high",
+      assigneeAgentId: agentId, executionRunId: queuedRunId });
+    await db.update(agentWakeupRequests).set({ runId: queuedRunId }).where(eq(agentWakeupRequests.id, wakeupRequestId));
+    return { companyId, agentId, issueId, queuedRunId, pastRunId };
+  }
+  const readRun = async (id: string) => (await db.select().from(heartbeatRuns).where(eq(heartbeatRuns.id, id)))[0];
+
+  it("refuses an automatic run over the task's daily limit and hands the task to the board", async () => {
+    const f = await seedQueuedIssueRun({ maxDailyRunsPerIssue: 1 }, "system");
+    await heartbeat.resumeQueuedRuns();
+    expect(mockAdapterExecute).not.toHaveBeenCalled();
+    expect(await readRun(f.queuedRunId)).toMatchObject({ status: "cancelled", errorCode: "heartbeat.issue_daily_run_limit", startedAt: null });
+
+    await heartbeat.reconcileStrandedAssignedIssues();
+    const [issue] = await db.select().from(issues).where(eq(issues.id, f.issueId));
+    const [action] = await db.select().from(issueRecoveryActions).where(eq(issueRecoveryActions.sourceIssueId, f.issueId));
+    expect(issue?.status).toBe("blocked");
+    expect(action).toMatchObject({ ownerType: "board" });
+    expect(mockAdapterExecute).not.toHaveBeenCalled();
+  });
+
+  it("lets a person start a task again after its daily limit", async () => {
+    const f = await seedQueuedIssueRun({ maxDailyRunsPerIssue: 1 }, "user");
+    await heartbeat.resumeQueuedRuns();
+    await vi.waitFor(() => expect(mockAdapterExecute).toHaveBeenCalled());
+    expect((await readRun(f.queuedRunId))?.errorCode).not.toBe("heartbeat.issue_daily_run_limit");
+  });
+
+  it("refuses a run once the agent has used its daily tokens, cached input included", async () => {
+    const f = await seedQueuedIssueRun({ maxDailyTokens: 1_000 }, "user");
+    await db.insert(costEvents).values({ companyId: f.companyId, agentId: f.agentId, heartbeatRunId: f.pastRunId, provider: "openai",
+      model: "test", inputTokens: 100, cachedInputTokens: 890, outputTokens: 10, costCents: 0, occurredAt: new Date() });
+    await heartbeat.resumeQueuedRuns();
+    expect(mockAdapterExecute).not.toHaveBeenCalled();
+    expect(await readRun(f.queuedRunId)).toMatchObject({ status: "cancelled", errorCode: "heartbeat.daily_token_limit" });
   });
 
   it("promotes deferred issue wakes when a queued holder is cancelled by the daily run cap", async () => {

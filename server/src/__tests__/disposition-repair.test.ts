@@ -4,6 +4,7 @@ import { classifyContinuationFailure } from "../services/recovery/service.ts";
 import {
   DISPOSITION_REPAIR_BASE_DELAYS_MS,
   DISPOSITION_REPAIR_MAX_ATTEMPTS,
+  dispositionRepairMaxAttempts,
   dispositionRepairDelayMs,
 } from "../services/recovery/disposition-repair.ts";
 
@@ -28,6 +29,11 @@ describe("owner-sticky disposition repair", () => {
       baseBackoffMs: 60_000,
       errorCode: "issue_continuation_waiting_on_review",
     });
+  });
+
+  it("lets an install lower the repair budget but never raise it", () => {
+    expect(dispositionRepairMaxAttempts("1")).toBe(1);
+    for (const value of [undefined, "", "0", "6", "1.5", "many"]) expect(dispositionRepairMaxAttempts(value)).toBe(5);
   });
 
   it("uses the persisted five-attempt owner-sticky schedule with bounded deterministic jitter", () => {

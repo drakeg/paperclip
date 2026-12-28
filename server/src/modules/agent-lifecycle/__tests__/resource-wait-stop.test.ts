@@ -208,6 +208,35 @@ const support = external ? { supported: true } : await getEmbeddedPostgresTestSu
       expect(await agentExecutionStopBlocker(db, [agent.id])).toBe("legacy_stop_unproven");
     });
 
+    const localQueueStop = { error: "Run stopped while waiting for its turn on the local model", errorCode: "cancelled",
+      sessionIdBefore: "earlier-session", sessionIdAfter: "earlier-session",
+      runnerProfileJson: { adapterDispatch: { adapterType: "opencode_local" } },
+      resultJson: { executionRecovery: { kind: "bootstrap", providerWorkStarted: false } } };
+
+    it("does not block the agent when a run was stopped in the local model queue", async () => {
+      const { agent, run } = await settledFixture();
+      await db.update(heartbeatRuns).set(localQueueStop).where(eq(heartbeatRuns.id, run.id));
+      expect(await agentExecutionStopBlocker(db, [agent.id])).toBeNull();
+    });
+
+    it.each([
+      { sessionIdAfter: "new-session" }, { processStartedAt: new Date("2000-01-01T00:00:00Z") }, { executionStage: "dispatching" },
+      { resultJson: {} }, { errorCode: "timeout" },
+    ])("still blocks a local queue stop with contrary evidence: %j", async patch => {
+      const { agent, run } = await settledFixture();
+      await db.update(heartbeatRuns).set({ ...localQueueStop, ...patch }).where(eq(heartbeatRuns.id, run.id));
+      expect(await agentExecutionStopBlocker(db, [agent.id])).toBe("legacy_stop_unproven");
+    });
+
+    it.each(["legacy_disposition_repair_suppressed", "issue_not_in_progress"])("accepts a run refused before dispatch: %s", async errorCode => {
+      const { agent, run } = await settledFixture();
+      await db.update(heartbeatRuns).set({ errorCode, resultJson: {} }).where(eq(heartbeatRuns.id, run.id));
+      expect(await agentExecutionStopBlocker(db, [agent.id])).toBeNull();
+      await db.insert(heartbeatRunEvents).values({ companyId: run.companyId, agentId: agent.id, runId: run.id,
+        seq: 1, eventType: "adapter.invoke" });
+      expect(await agentExecutionStopBlocker(db, [agent.id])).toBe("legacy_stop_unproven");
+    });
+
     it("still blocks when an execution event contradicts the receipt", async () => {
       const { agent, run } = await settledFixture();
       await db.insert(heartbeatRunEvents).values({ companyId: run.companyId, agentId: agent.id, runId: run.id,

@@ -51,7 +51,7 @@ export function legacyDispositionEpisode(run: {
     // written under the documented scheme carry that budget and keep it
     // too; clamping them here would silently re-cap new episodes at the
     // legacy allowance from their second attempt on.
-    return { id: episode.id, attempt: count(episode.attempt), maxAttempts: Math.max(1, count(episode.maxAttempts) || LEGACY_DISPOSITION_REPAIR_MAX_ATTEMPTS) };
+    return { id: episode.id, attempt: count(episode.attempt), maxAttempts: Math.min(DISPOSITION_REPAIR_MAX_ATTEMPTS, Math.max(1, count(episode.maxAttempts) || LEGACY_DISPOSITION_REPAIR_MAX_ATTEMPTS)) };
   }
   // Pre-upgrade repairs have already consumed their old (possibly tighter)
   // allowance. A classifier/key migration must not grant them a fresh budget.
@@ -73,7 +73,7 @@ export function legacyDispositionEpisode(run: {
   return {
     id: typeof context.dispositionRepairFingerprint === "string" ? context.dispositionRepairFingerprint : typeof context.livenessContinuationSourceRunId === "string" ? context.livenessContinuationSourceRunId : run.id,
     attempt,
-    maxAttempts: handoff || oldRecovery ? 1 : LEGACY_DISPOSITION_REPAIR_MAX_ATTEMPTS,
+    maxAttempts: handoff || oldRecovery ? 1 : Math.min(DISPOSITION_REPAIR_MAX_ATTEMPTS, LEGACY_DISPOSITION_REPAIR_MAX_ATTEMPTS),
   };
 }
 export function legacyDispositionFingerprint(companyId: string, issueId: string, agentId: string, episodeId: string) {

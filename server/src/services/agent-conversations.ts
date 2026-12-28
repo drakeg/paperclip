@@ -631,7 +631,8 @@ export async function conversationDeliveryHold(
 ): Promise<ConversationDeliveryHold | null> {
   const cap = await createHeartbeatTimerPolicy(db).getHeartbeatDailyCapBlock(agent, parseHeartbeatPolicy(agent), { now });
   if (!cap) return null;
-  const limit = cap.reason === "heartbeat.daily_cost_limit" ? "daily cost limit" : "daily run limit";
+  const limit = cap.reason === "heartbeat.daily_cost_limit" ? "daily cost limit"
+    : cap.reason === "heartbeat.daily_token_limit" ? "daily token limit" : "daily run limit";
   return {
     reason: cap.reason,
     retryAt: Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1),
