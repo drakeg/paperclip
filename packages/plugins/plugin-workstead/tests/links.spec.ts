@@ -8,7 +8,7 @@ const issueId = "33333333-3333-4333-8333-333333333333";
 const asPerson = { companyId, actor: { type: "user" as const, userId: "u" } };
 
 describe("Linked tasks and tickets", () => {
-  /** A small Workstead that keeps tickets, so a test can close one "on the site". */
+  /** A small MallardDesk that keeps tickets, so a test can close one "on the site". */
   let tickets: Map<string, any>, calls: string[], down: boolean, clock: number;
   const touch = (id: string, change: object) => tickets.set(id, { ...tickets.get(id), ...change, updated_at: new Date(clock += 60_000).toISOString() });
   const add = (id: string, change: object = {}) => touch(id, { id, project_id: "1", title: `Ticket ${id}`, description: "", status: "todo", priority: "normal", references: [], ...change });
@@ -79,14 +79,14 @@ describe("Linked tasks and tickets", () => {
     expect([await task(), tickets.get("5").status]).toEqual(["in_progress", "doing"]);
   });
 
-  it("catches up after Workstead was offline", async () => {
+  it("catches up after MallardDesk was offline", async () => {
     const { act, move, check, task } = await start();
     add("5"); await act("link-ticket", { ticket: "5" });
     down = true; await move("done"); await check(); expect(tickets.get("5").status).toBe("doing");
     down = false; await check(); expect([await task(), tickets.get("5").status]).toEqual(["done", "done"]);
   });
 
-  it("stays away from Workstead when no linked ticket is open", async () => {
+  it("stays away from MallardDesk when no linked ticket is open", async () => {
     const { act, move, check } = await start();
     await move("todo"); await check(); expect(calls).toEqual([]);
     add("5"); await act("link-ticket", { ticket: "5" }); await move("done");

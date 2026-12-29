@@ -1,46 +1,48 @@
 import type { PaperclipPluginManifestV1 } from "@paperclipai/plugin-sdk";
 import { PRIORITIES, STATUSES } from "./types.js";
 
+/** The app was called Workstead. Paperclip files its settings, connection and ticket links under these two names
+ * and the `worksteadUrl` setting, so they stay as they are. Changing one disconnects everyone. */
 export const PLUGIN_ID = "madmallard.workstead";
 export const APP_SLUG = "workstead";
 
 const text = (description: string) => ({ type: "string", description });
 const object = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, required, additionalProperties: false });
-const project_id = text("The project's Workstead number, from list_projects");
-const ticket_id = text("The ticket's Workstead number");
+const project_id = text("The project's MallardDesk number, from list_projects");
+const ticket_id = text("The ticket's MallardDesk number");
 const status = { type: "string", enum: [...STATUSES], description: "backlog, todo, doing (in progress) or done (closed)" };
 const priority = { type: "string", enum: [...PRIORITIES] };
 
 const manifest: PaperclipPluginManifestV1 = {
   id: PLUGIN_ID,
   apiVersion: 1,
-  version: "0.3.0",
-  displayName: "Workstead",
-  description: "Projects, tickets and documentation in your own Workstead, for people and agents.",
+  version: "0.4.0",
+  displayName: "MallardDesk",
+  description: "Projects, tickets and documentation in your own MallardDesk, for people and agents.",
   author: "Mad Mallard Solutions",
   categories: ["connector", "ui"],
   capabilities: ["companies.read", "issues.read", "issues.update", "events.subscribe", "jobs.schedule", "plugin.state.read", "plugin.state.write", "secrets.read-ref", "connectors.provide", "instance.settings.register", "ui.sidebar.register", "ui.page.register", "ui.detailTab.register"],
   entrypoints: { worker: "./dist/worker.js", ui: "./dist/ui" },
-  jobs: [{ jobKey: "check-linked-tickets", displayName: "Check linked tickets", description: "Picks up linked tickets closed or reopened in Workstead itself. Does nothing while no linked ticket is open.", schedule: "*/15 * * * *" }],
+  jobs: [{ jobKey: "check-linked-tickets", displayName: "Check linked tickets", description: "Picks up linked tickets closed or reopened in MallardDesk itself. Does nothing while no linked ticket is open.", schedule: "*/15 * * * *" }],
   instanceConfigSchema: {
     type: "object",
     required: ["worksteadUrl"],
     properties: {
-      worksteadUrl: { type: "string", title: "Workstead address", description: "Your hosted Workstead, for example https://workstead.example.com." },
-      apiToken: { type: "string", format: "secret-ref", title: "Connection", description: "Filled in for you when you press Connect on the Workstead page." },
-      openUrl: { type: "string", title: "Address for your browser (optional)", description: "Only if your browser reaches Workstead at a different address than Paperclip does." },
+      worksteadUrl: { type: "string", title: "MallardDesk address", description: "Your hosted MallardDesk, for example https://mallarddesk.vercel.app." },
+      apiToken: { type: "string", format: "secret-ref", title: "Connection", description: "Filled in for you when you press Connect on the MallardDesk page." },
+      openUrl: { type: "string", title: "Address for your browser (optional)", description: "Only if your browser reaches MallardDesk at a different address than Paperclip does." },
     },
   },
   apps: [{
-    schemaVersion: 1, slug: APP_SLUG, name: "Workstead",
+    schemaVersion: 1, slug: APP_SLUG, name: "MallardDesk",
     description: "Lets agents track projects, open and close tickets, and keep documentation.",
     categories: ["productivity"], branding: { logoUrl: "https://raw.githubusercontent.com/drakeg/paperclip/master/packages/plugins/plugin-workstead/logo.svg" }, urlPatterns: [],
     methods: [{
       key: "default", transport: "plugin", auth: "none", ownershipModes: ["customer"], riskTier: "S2",
-      whenToUse: "Track project work and documentation in Workstead.",
-      guidanceMd: "Press Connect on the Workstead page first. Then install this connection for the agents that should use Workstead.",
+      whenToUse: "Track project work and documentation in MallardDesk.",
+      guidanceMd: "Press Connect on the MallardDesk page first. Then install this connection for the agents that should use MallardDesk.",
       tools: { kind: "static", list: [
-        { name: "list_projects", displayName: "List projects", risk: "read", description: "List Workstead projects with their open and closed ticket counts.", parametersSchema: object({}) },
+        { name: "list_projects", displayName: "List projects", risk: "read", description: "List MallardDesk projects with their open and closed ticket counts.", parametersSchema: object({}) },
         { name: "create_project", displayName: "Create project", risk: "write", description: "Create a project. An existing project with the same name is returned instead of a second one.", parametersSchema: object({ name: text("Project name") }, ["name"]) },
         { name: "list_tickets", displayName: "List tickets", risk: "read", description: "List a project's tickets. Without a status, closed tickets are left out.", parametersSchema: object({ project_id, status }, ["project_id"]) },
         { name: "read_ticket", displayName: "Read ticket", risk: "read", description: "Read one ticket in full.", parametersSchema: object({ ticket_id }, ["ticket_id"]) },
@@ -48,16 +50,18 @@ const manifest: PaperclipPluginManifestV1 = {
           parametersSchema: object({ project_id, title: text("What needs doing"), description: text("Details and how to tell it is done"), status, priority, paperclip_ticket: text("The Paperclip task this belongs to, for example MAD-12. The two then open and close together, and asking again returns the same ticket.") }, ["project_id", "title"]) },
         { name: "update_ticket", displayName: "Update or close ticket", risk: "write", description: "Change a ticket. Set status to doing when you start and done to close it. A ticket linked to a Paperclip task closes when that task does.", parametersSchema: object({ ticket_id, title: text("New title"), description: text("New description; replaces the old one"), status, priority }, ["ticket_id"]) },
         { name: "list_docs", displayName: "List documents", risk: "read", description: "List a project's documents.", parametersSchema: object({ project_id }, ["project_id"]) },
-        { name: "read_doc", displayName: "Read document", risk: "read", description: "Read one document. Returns the version you need to change it.", parametersSchema: object({ project_id, doc_id: text("The document's Workstead number") }, ["project_id", "doc_id"]) },
+        { name: "read_doc", displayName: "Read document", risk: "read", description: "Read one document. Returns the version you need to change it.", parametersSchema: object({ project_id, doc_id: text("The document's MallardDesk number") }, ["project_id", "doc_id"]) },
         { name: "write_doc", displayName: "Write document", risk: "write", description: "Create a document, or replace one when you give doc_id and the version you read. Every version is kept. Never include passwords or keys.",
           parametersSchema: object({ project_id, title: text("Document title"), body: text("The whole document, as plain text or Markdown"), doc_id: text("Only when changing a document"), version: { type: "integer", description: "The version you read; needed with doc_id" } }, ["project_id", "title", "body"]) },
       ] },
     }],
   }],
   ui: { slots: [
-    { type: "sidebar", id: "workstead-sidebar", displayName: "Workstead", exportName: "SidebarLink", order: 31 },
-    { type: "page", id: "workstead-page", displayName: "Workstead", exportName: "WorksteadPage", routePath: "workstead" },
-    { type: "taskDetailView", id: "workstead-task", displayName: "Workstead ticket", exportName: "TaskTicket", entityTypes: ["issue"] },
+    { type: "sidebar", id: "workstead-sidebar", displayName: "MallardDesk", exportName: "SidebarLink", order: 31 },
+    { type: "page", id: "workstead-page", displayName: "MallardDesk", exportName: "MallardDeskPage", routePath: "mallarddesk" },
+    // The page's address before the rename, for bookmarks and approvals already under way.
+    { type: "page", id: "workstead-former-page", displayName: "MallardDesk", exportName: "MallardDeskPage", routePath: "workstead" },
+    { type: "taskDetailView", id: "workstead-task", displayName: "MallardDesk ticket", exportName: "TaskTicket", entityTypes: ["issue"] },
   ] },
 };
 

@@ -1,10 +1,10 @@
 import type { Issue, PluginContext } from "@paperclipai/plugin-sdk";
 import type { Priority, Status, Ticket } from "./types.js";
-import { recordId, WorksteadError, type TicketChange, type Workstead } from "./workstead.js";
+import { recordId, MallardDeskError, type TicketChange, type MallardDesk } from "./mallarddesk.js";
 
 /** The pair as last seen in agreement. `closed` tells which side moved when they differ. */
 export interface Link { ticket: string; title: string; ticketStatus: Status; taskStatus: Issue["status"]; closed: boolean }
-/** Per company: linked tasks still open, tasks whose last sync failed, and how far Workstead was read. */
+/** Per company: linked tasks still open, tasks whose last sync failed, and how far MallardDesk was read. */
 interface Progress { open: string[]; retry: string[]; since: string | null }
 
 const PROVIDER = "paperclip";
@@ -16,7 +16,7 @@ const taskClosed = (issue: Issue) => issue.status === "done" || issue.status ===
 const taskName = (issue: Issue) => issue.identifier ?? issue.id;
 export const linkedTask = (ticket: Ticket) => ticket.references.find(({ provider }) => provider === PROVIDER)?.external_id ?? null;
 
-export function links(ctx: PluginContext, connect: (companyId: string) => Promise<Workstead | null>) {
+export function links(ctx: PluginContext, connect: (companyId: string) => Promise<MallardDesk | null>) {
   const queues = new Map<string, Promise<unknown>>();
   /** One at a time for each company, so an event and a check never undo each other. */
   function inTurn<T>(companyId: string, work: () => Promise<T>): Promise<T> {
@@ -39,13 +39,13 @@ export function links(ctx: PluginContext, connect: (companyId: string) => Promis
   }
 
   /** Bring one linked pair into agreement. Only a ticket that changed since the last agreement moves its task. */
-  async function settle(companyId: string, service: Workstead, issue: Issue, ticket: Ticket): Promise<Ticket> {
+  async function settle(companyId: string, service: MallardDesk, issue: Issue, ticket: Ticket): Promise<Ticket> {
     const link = await read(issue.id);
     if (link && link.ticket !== ticket.id) return ticket;
     const closed = ticket.status === "done";
     if (closed !== taskClosed(issue) && link && link.closed !== closed) {
       issue = await ctx.issues.update(issue.id, { status: closed ? "done" : "todo" }, companyId);
-      ctx.logger.info("Workstead ticket changed its linked task", { ticket: ticket.id, status: issue.status });
+      ctx.logger.info("MallardDesk ticket changed its linked task", { ticket: ticket.id, status: issue.status });
     } else if (closed !== taskClosed(issue) || (!closed && link?.taskStatus !== issue.status && ticket.status !== TICKET_STATUS[issue.status])) {
       ticket = await service.updateTicket(ticket.id, { status: TICKET_STATUS[issue.status] }, ticket.updated_at);
     }
@@ -54,12 +54,12 @@ export function links(ctx: PluginContext, connect: (companyId: string) => Promis
     await note(companyId, (now) => ({ open: put(now.open, issue.id, !next.closed), retry: put(now.retry, issue.id, false), since: now.since ?? ticket.updated_at }));
     return ticket;
   }
-  /** Read the ticket again and settle it. A ticket deleted or unlinked in Workstead ends the link. */
-  async function refresh(companyId: string, service: Workstead, issue: Issue, link: Link): Promise<Ticket | null> {
+  /** Read the ticket again and settle it. A ticket deleted or unlinked in MallardDesk ends the link. */
+  async function refresh(companyId: string, service: MallardDesk, issue: Issue, link: Link): Promise<Ticket | null> {
     let ticket: Ticket;
     try { ticket = await service.ticket(link.ticket); }
     catch (error) {
-      if (!(error instanceof WorksteadError && error.status === 404)) throw error;
+      if (!(error instanceof MallardDeskError && error.status === 404)) throw error;
       await forget(companyId, issue.id);
       return null;
     }
@@ -68,19 +68,19 @@ export function links(ctx: PluginContext, connect: (companyId: string) => Promis
   }
   async function task(companyId: string, id: unknown): Promise<Issue> {
     const issue = typeof id === "string" && id.trim() ? await ctx.issues.get(id.trim(), companyId) : null;
-    if (!issue) throw new WorksteadError("There is no such Paperclip task");
+    if (!issue) throw new MallardDeskError("There is no such Paperclip task");
     return issue;
   }
   async function attempt(companyId: string, issueId: string, work: () => Promise<unknown>) {
     try { await work(); }
     catch (error) {
-      ctx.logger.warn("Workstead link will be tried again", { issueId, reason: error instanceof Error ? error.message : "unknown" });
+      ctx.logger.warn("MallardDesk link will be tried again", { issueId, reason: error instanceof Error ? error.message : "unknown" });
       await note(companyId, (now) => ({ ...now, retry: put(now.retry, issueId, true) }));
     }
   }
 
   return {
-    /** A task changed. Tasks without a ticket, and changes other than status, never reach Workstead. */
+    /** A task changed. Tasks without a ticket, and changes other than status, never reach MallardDesk. */
     taskChanged: (companyId: string, issueId: string) => inTurn(companyId, async () => {
       const link = await read(issueId);
       if (!link) return;
@@ -88,12 +88,12 @@ export function links(ctx: PluginContext, connect: (companyId: string) => Promis
       if (!issue || issue.status === link.taskStatus) return;
       await attempt(companyId, issueId, async () => {
         const service = await connect(companyId);
-        if (!service) throw new WorksteadError("Workstead is not connected");
+        if (!service) throw new MallardDeskError("MallardDesk is not connected");
         await refresh(companyId, service, issue, link);
       });
     }),
     /** Tickets just read or changed for another reason: settle the linked ones. */
-    ticketsSeen: (companyId: string, service: Workstead, tickets: Ticket[]) => inTurn(companyId, async () => {
+    ticketsSeen: (companyId: string, service: MallardDesk, tickets: Ticket[]) => inTurn(companyId, async () => {
       for (const ticket of tickets) {
         const name = linkedTask(ticket), issue = name ? await ctx.issues.get(name, companyId) : null;
         if (!issue) continue;
@@ -102,7 +102,7 @@ export function links(ctx: PluginContext, connect: (companyId: string) => Promis
         await attempt(companyId, issue.id, () => settle(companyId, service, issue, ticket));
       }
     }),
-    /** Catch changes made in Workstead itself, which has no way to call this Paperclip. Idle without open links. */
+    /** Catch changes made in MallardDesk itself, which has no way to call this Paperclip. Idle without open links. */
     check: (companyId: string) => inTurn(companyId, async () => {
       const start = await progress(companyId);
       if (start.open.length === 0 && start.retry.length === 0) return;
@@ -125,39 +125,39 @@ export function links(ctx: PluginContext, connect: (companyId: string) => Promis
       const latest = changed.reduce((max, { updated_at }) => Date.parse(updated_at) > Date.parse(max) ? updated_at : max, start.since ?? new Date(0).toISOString());
       await note(companyId, (now) => ({ ...now, since: latest }));
     }),
-    /** For the task page: reads Workstead only when the task has a ticket. */
+    /** For the task page: reads MallardDesk only when the task has a ticket. */
     show: (companyId: string, issueId: string) => inTurn(companyId, async (): Promise<{ link: Link | null; problem: string | null }> => {
       const issue = await task(companyId, issueId), link = await read(issue.id);
       if (!link) return { link: null, problem: null };
       try {
         const service = await connect(companyId);
-        if (!service) return { link, problem: "Workstead is not connected." };
+        if (!service) return { link, problem: "MallardDesk is not connected." };
         await refresh(companyId, service, issue, link);
         return { link: await read(issue.id), problem: null };
       } catch (error) {
-        if (error instanceof WorksteadError) return { link, problem: error.message };
+        if (error instanceof MallardDeskError) return { link, problem: error.message };
         throw error;
       }
     }),
     /** Open the task's ticket, or return the one it already has. */
-    open: (companyId: string, service: Workstead, taskId: unknown, projectId: string, change: TicketChange = {}) => inTurn(companyId, async () => {
+    open: (companyId: string, service: MallardDesk, taskId: unknown, projectId: string, change: TicketChange = {}) => inTurn(companyId, async () => {
       const issue = await task(companyId, taskId), link = await read(issue.id);
       const known = link && await refresh(companyId, service, issue, link);
       if (known) return { item: known, replayed: true };
       const { item, replayed } = await service.createTicket(projectId, { title: issue.title.slice(0, 200), priority: TICKET_PRIORITY[issue.priority], ...change, status: TICKET_STATUS[issue.status] }, taskName(issue));
       return { item: await settle(companyId, service, issue, item), replayed: Boolean(replayed) };
     }),
-    link: (companyId: string, service: Workstead, taskId: unknown, ticketId: unknown) => inTurn(companyId, async () => {
+    link: (companyId: string, service: MallardDesk, taskId: unknown, ticketId: unknown) => inTurn(companyId, async () => {
       const issue = await task(companyId, taskId), id = recordId(ticketId, "Ticket"), link = await read(issue.id);
-      if (link && link.ticket !== id && await refresh(companyId, service, issue, link)) throw new WorksteadError(`${taskName(issue)} already has ticket #${link.ticket}. Unlink it first`);
+      if (link && link.ticket !== id && await refresh(companyId, service, issue, link)) throw new MallardDeskError(`${taskName(issue)} already has ticket #${link.ticket}. Unlink it first`);
       const other = linkedTask(await service.ticket(id));
-      if (other && other !== taskName(issue)) throw new WorksteadError(`Ticket #${id} is already linked to ${other}`);
+      if (other && other !== taskName(issue)) throw new MallardDeskError(`Ticket #${id} is already linked to ${other}`);
       return settle(companyId, service, issue, await service.linkTicket(id, PROVIDER, taskName(issue)));
     }),
-    unlink: (companyId: string, service: Workstead, taskId: unknown) => inTurn(companyId, async () => {
+    unlink: (companyId: string, service: MallardDesk, taskId: unknown) => inTurn(companyId, async () => {
       const issue = await task(companyId, taskId), link = await read(issue.id);
       if (!link) return;
-      const ticket = await service.ticket(link.ticket).catch((error: unknown) => { if (error instanceof WorksteadError && error.status === 404) return null; throw error; });
+      const ticket = await service.ticket(link.ticket).catch((error: unknown) => { if (error instanceof MallardDeskError && error.status === 404) return null; throw error; });
       if (ticket && linkedTask(ticket) === taskName(issue)) await service.unlinkTicket(link.ticket, PROVIDER);
       await forget(companyId, issue.id);
     }),
@@ -165,7 +165,7 @@ export function links(ctx: PluginContext, connect: (companyId: string) => Promis
     async agentMayMove(companyId: string, ticket: Ticket, status: Status) {
       const name = linkedTask(ticket), issue = name ? await ctx.issues.get(name, companyId) : null;
       if (!issue || (status === "done") === taskClosed(issue)) return;
-      throw new WorksteadError(`Ticket #${ticket.id} is linked to ${name} and ${status === "done" ? "closes" : "reopens"} with it. Change ${name} in Paperclip instead`);
+      throw new MallardDeskError(`Ticket #${ticket.id} is linked to ${name} and ${status === "done" ? "closes" : "reopens"} with it. Change ${name} in Paperclip instead`);
     },
   };
 }
