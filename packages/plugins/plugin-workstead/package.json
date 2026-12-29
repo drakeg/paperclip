@@ -1,9 +1,9 @@
 {
   "name": "@madmallard/paperclip-plugin-workstead",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
   "private": true,
-  "description": "Projects, tickets and documentation in your own Workstead, for people and agents.",
+  "description": "Projects, tickets and documentation in your own MallardDesk, for people and agents.",
   "license": "MIT",
   "repository": {
     "type": "git",

@@ -12,9 +12,9 @@ const DONE_SHOWN = 10;
 
 export function SidebarLink(_props: PluginSidebarProps) {
   const navigation = useHostNavigation();
-  return <a {...navigation.linkProps("/workstead")} className="flex items-center gap-2.5 px-3 py-2 text-[13px] font-medium text-foreground/80 transition-colors hover:bg-accent/50 hover:text-foreground" style={{ textDecoration: "none" }}>
+  return <a {...navigation.linkProps("/mallarddesk")} className="flex items-center gap-2.5 px-3 py-2 text-[13px] font-medium text-foreground/80 transition-colors hover:bg-accent/50 hover:text-foreground" style={{ textDecoration: "none" }}>
     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4" width="5" height="16" rx="1" /><rect x="10" y="4" width="5" height="10" rx="1" /><rect x="17" y="4" width="4" height="13" rx="1" /></svg>
-    <span className="flex-1 truncate">Workstead</span></a>;
+    <span className="flex-1 truncate">MallardDesk</span></a>;
 }
 
 /** Runs one change at a time and keeps the reason when it fails. */
@@ -98,7 +98,7 @@ function Docs({ companyId, project, onChanged }: { companyId: string; project: s
       {doc.body ? <MarkdownBlock content={doc.body} /> : <p className="mma-muted">Empty document.</p>}</section></div>;
 }
 
-export function WorksteadPage({ context }: PluginPageProps) {
+export function MallardDeskPage({ context }: PluginPageProps) {
   const companyId = context.companyId ?? "";
   const overview = usePluginData<Overview>("overview", { companyId });
   const connecting = useConnectReturn(companyId, overview.refresh);
@@ -113,12 +113,12 @@ export function WorksteadPage({ context }: PluginPageProps) {
     if (await change.run(async () => { made = await createProject({ companyId, name }) as Project; })) { setChosen(made!.id); setName(null); overview.refresh(); } };
   const adding = name !== null || (overview.data?.available && projects.length === 0);
   return <div className="mma"><style>{styles}</style>
-    <header className="mma-row mma-between"><div><h1>Workstead</h1><p className="mma-muted">Projects, tickets and documentation{overview.data?.space ? ` for ${overview.data.space}` : ""}.</p></div>
+    <header className="mma-row mma-between"><div><h1>MallardDesk</h1><p className="mma-muted">Projects, tickets and documentation{overview.data?.space ? ` for ${overview.data.space}` : ""}.</p></div>
       <div className="mma-row">{overview.data?.available && <DisconnectButton companyId={companyId} onDone={overview.refresh} />}
-        {overview.data?.openUrl && <a className="mma-btn mma-sm" href={overview.data.openUrl} target="_blank" rel="noopener noreferrer">Open Workstead</a>}</div></header>
+        {overview.data?.openUrl && <a className="mma-btn mma-sm" href={overview.data.openUrl} target="_blank" rel="noopener noreferrer">Open MallardDesk</a>}</div></header>
     {connecting.busy ? <p role="status" className="mma-muted">Finishing the connection…</p>
       : overview.loading && !overview.data ? <p className="mma-muted">Loading…</p>
-      : overview.error ? <p role="alert">Couldn't open Workstead. {problem(overview.error)} <button type="button" className="mma-link" onClick={overview.refresh}>Try again</button></p>
+      : overview.error ? <p role="alert">Couldn't open MallardDesk. {problem(overview.error)} <button type="button" className="mma-link" onClick={overview.refresh}>Try again</button></p>
       : overview.data?.needsConnect ? <ConnectForm companyId={companyId} address={overview.data.address} message={connecting.error ?? overview.data.reason} />
       : !overview.data?.available ? <p role="alert">{connecting.error ?? overview.data?.reason} <button type="button" className="mma-link" onClick={overview.refresh}>Try again</button></p>
       : <>{adding ? <form className="mma-row" onSubmit={(event) => void add(event)}><input style={{ maxWidth: 320 }} autoFocus maxLength={120} aria-label="Project name" placeholder="Project name" value={name ?? ""} onChange={(event) => setName(event.target.value)} />

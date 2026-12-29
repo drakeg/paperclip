@@ -9,7 +9,7 @@ const companyId = "11111111-1111-4111-8111-111111111111";
 const secret = { type: "secret_ref", secretId: "22222222-2222-4222-8222-222222222222", version: "latest" };
 type Call = { path: string; method: string; body: any; headers: Headers };
 
-describe("Workstead app", () => {
+describe("MallardDesk app", () => {
   let calls: Call[], fail: number | null;
   const ticket = (id: string, status = "todo") => ({ id, project_id: "1", title: `Ticket ${id}`, description: "Do it", status, priority: "normal", updated_at: "2026-01-01T00:00:00+00:00", references: [] });
   const request = vi.fn(async (url: string, init: RequestInit = {}) => {
@@ -62,7 +62,7 @@ describe("Workstead app", () => {
     expect(calls.at(-1)).toMatchObject({ method: "PATCH", path: "/tasks/8/", body: { status: "done" } });
   });
 
-  it("refuses bad ids, statuses, secrets and blind overwrites before calling Workstead", async () => {
+  it("refuses bad ids, statuses, secrets and blind overwrites before calling MallardDesk", async () => {
     const { tool } = await start();
     for (const [name, params] of [["read_ticket", { ticket_id: "../projects" }], ["update_ticket", { ticket_id: "1", status: "closed" }], ["update_ticket", { ticket_id: "1" }],
       ["write_doc", { project_id: "1", title: "Keys", body: "password: hunter2" }], ["write_doc", { project_id: "1", title: "Runbook", body: "New", doc_id: "3" }]] as const) {
@@ -82,12 +82,26 @@ describe("Workstead app", () => {
     await expect(harness.performAction("create-project", { name: "X" }, { companyId, actor: { type: "agent", agentId: "a" } })).rejects.toThrow("Only a person");
   });
 
+  it("keeps installations from before the rename working", async () => {
+    // Paperclip stores these with each installation; a new value would orphan its settings, links and agent access.
+    expect([manifest.id, APP_SLUG, manifest.instanceConfigSchema!.required]).toEqual(["madmallard.workstead", "workstead", ["worksteadUrl"]]);
+    expect(manifest.ui!.slots!.filter(({ type }) => type === "page").map((slot) => slot.routePath)).toEqual(["mallarddesk", "workstead"]);
+    for (const host of ["madmallard-workstead.vercel.app", "workstead-xi.vercel.app"]) {
+      request.mockClear();
+      const { harness } = await start({ worksteadUrl: `https://${host}`, apiToken: secret });
+      expect(await harness.getData("overview", { companyId })).toMatchObject({ available: true, openUrl: "https://mallarddesk.vercel.app" });
+      expect(request.mock.calls[0]![0]).toMatch(/^https:\/\/mallarddesk\.vercel\.app\/api\/v1\//);
+    }
+    // Somebody else's site: never redirected to ours.
+    expect(await (await start({ worksteadUrl: "https://workstead.vercel.app", apiToken: secret })).harness.getData("overview", { companyId })).toMatchObject({ openUrl: "https://workstead.vercel.app" });
+  });
+
   it("tests the connection before saving settings", async () => {
     const { plugin } = await start(), check = plugin.definition.onValidateConfig!;
     expect(await check({ worksteadUrl: "nope", apiToken: secret })).toMatchObject({ ok: false });
     fail = 401; expect(await check({ worksteadUrl: "http://work.test", apiToken: secret })).toMatchObject({ ok: true });
     fail = 302; expect(await check({ worksteadUrl: "http://work.test", apiToken: secret })).toMatchObject({ ok: false, errors: [expect.stringContaining("finished being set up")] });
-    fail = 404; expect(await check({ worksteadUrl: "http://work.test", apiToken: secret })).toMatchObject({ ok: false, errors: [expect.stringContaining("Update Workstead")] });
+    fail = 404; expect(await check({ worksteadUrl: "http://work.test", apiToken: secret })).toMatchObject({ ok: false, errors: [expect.stringContaining("Update MallardDesk")] });
   });
 
   it("connects with an approval that works once, for the person who asked", async () => {
@@ -99,10 +113,10 @@ describe("Workstead app", () => {
     const harness = createTestHarness({ manifest, config: {} });
     harness.seed({ companies: [{ id: companyId, name: "Mad", issuePrefix: "MAD" }] as never });
     await createPlugin(remote as never).definition.setup(harness.ctx);
-    const begin = (address = "work.test", returnTo = "http://localhost:3100/MAD/workstead?x=1") => harness.performAction<any>("start-connect", { address, returnTo }, asPerson);
+    const begin = (address = "work.test", returnTo = "http://localhost:3100/MAD/mallarddesk?x=1") => harness.performAction<any>("start-connect", { address, returnTo }, asPerson);
     const { approveUrl } = await begin(), query = new URL(approveUrl).searchParams;
     expect(new URL(approveUrl).origin).toBe("https://work.test");
-    expect(query.get("return_to")).toBe("http://localhost:3100/MAD/workstead");
+    expect(query.get("return_to")).toBe("http://localhost:3100/MAD/mallarddesk");
     const back = { state: query.get("state"), code: "once" };
     await expect(harness.performAction("finish-connect", back, { ...asPerson, actor: { type: "user", userId: "someone-else" } })).rejects.toThrow("expired");
     expect(await harness.performAction("finish-connect", back, asPerson)).toEqual({ url: "https://work.test", token: "ws_new" });
