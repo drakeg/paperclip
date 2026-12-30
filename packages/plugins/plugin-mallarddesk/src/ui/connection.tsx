@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { usePluginAction } from "@paperclipai/plugin-sdk/ui";
 import { DEFAULT_ADDRESS } from "../mallarddesk.js";
 
-const PLUGIN = "/api/plugins/madmallard.workstead";
+const PLUGIN = "/api/plugins/madmallard.mallarddesk";
 const SECRET_NAME = "MallardDesk connection";
 /** Connections made before the rename keep their secret, so connecting again renews it instead of adding a second. */
 const SECRET_NAMES = [SECRET_NAME, "Workstead connection"];
@@ -26,7 +26,7 @@ async function saveConnection(companyId: string, url: string, token: string) {
   const secret = existing ? await api<{ id: string }>(`/api/secrets/${existing.id}/rotate`, { value: token })
     : await api<{ id: string }>(`/api/companies/${companyId}/secrets`, { name: SECRET_NAME, value: token, description: "Made by the Connect button on the MallardDesk page" });
   const apiToken: SecretRef = { type: "secret_ref", secretId: secret.id, version: "latest" };
-  await api(`${PLUGIN}/config`, { companyId, configJson: { ...config, worksteadUrl: url, apiToken } });
+  await api(`${PLUGIN}/config`, { companyId, configJson: { ...config, mallarddeskUrl: url, apiToken } });
 }
 
 /** Finishes an approval when MallardDesk sends the person back here. */

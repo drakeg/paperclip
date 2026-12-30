@@ -1,10 +1,11 @@
 import type { PaperclipPluginManifestV1 } from "@paperclipai/plugin-sdk";
 import { PRIORITIES, STATUSES } from "./types.js";
 
-/** The app was called Workstead. Paperclip files its settings, connection and ticket links under these two names
- * and the `worksteadUrl` setting, so they stay as they are. Changing one disconnects everyone. */
-export const PLUGIN_ID = "madmallard.workstead";
-export const APP_SLUG = "workstead";
+/** Paperclip files settings, connections and ticket links under these two names and the `mallarddeskUrl` setting.
+ * Installations from before 0.5.0 have older ones, which the server's `renamed-plugins.ts` changes at startup.
+ * Changing a name again needs an entry there, or everyone is disconnected. */
+export const PLUGIN_ID = "madmallard.mallarddesk";
+export const APP_SLUG = "mallarddesk";
 
 const text = (description: string) => ({ type: "string", description });
 const object = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, required, additionalProperties: false });
@@ -16,7 +17,7 @@ const priority = { type: "string", enum: [...PRIORITIES] };
 const manifest: PaperclipPluginManifestV1 = {
   id: PLUGIN_ID,
   apiVersion: 1,
-  version: "0.4.0",
+  version: "0.5.0",
   displayName: "MallardDesk",
   description: "Projects, tickets and documentation in your own MallardDesk, for people and agents.",
   author: "Mad Mallard Solutions",
@@ -26,9 +27,9 @@ const manifest: PaperclipPluginManifestV1 = {
   jobs: [{ jobKey: "check-linked-tickets", displayName: "Check linked tickets", description: "Picks up linked tickets closed or reopened in MallardDesk itself. Does nothing while no linked ticket is open.", schedule: "*/15 * * * *" }],
   instanceConfigSchema: {
     type: "object",
-    required: ["worksteadUrl"],
+    required: ["mallarddeskUrl"],
     properties: {
-      worksteadUrl: { type: "string", title: "MallardDesk address", description: "Your hosted MallardDesk, for example https://mallarddesk.vercel.app." },
+      mallarddeskUrl: { type: "string", title: "MallardDesk address", description: "Your hosted MallardDesk, for example https://mallarddesk.vercel.app." },
       apiToken: { type: "string", format: "secret-ref", title: "Connection", description: "Filled in for you when you press Connect on the MallardDesk page." },
       openUrl: { type: "string", title: "Address for your browser (optional)", description: "Only if your browser reaches MallardDesk at a different address than Paperclip does." },
     },
@@ -36,7 +37,7 @@ const manifest: PaperclipPluginManifestV1 = {
   apps: [{
     schemaVersion: 1, slug: APP_SLUG, name: "MallardDesk",
     description: "Lets agents track projects, open and close tickets, and keep documentation.",
-    categories: ["productivity"], branding: { logoUrl: "https://raw.githubusercontent.com/drakeg/paperclip/master/packages/plugins/plugin-workstead/logo.svg" }, urlPatterns: [],
+    categories: ["productivity"], branding: { logoUrl: "https://raw.githubusercontent.com/drakeg/paperclip/master/packages/plugins/plugin-mallarddesk/logo.svg" }, urlPatterns: [],
     methods: [{
       key: "default", transport: "plugin", auth: "none", ownershipModes: ["customer"], riskTier: "S2",
       whenToUse: "Track project work and documentation in MallardDesk.",
@@ -57,11 +58,11 @@ const manifest: PaperclipPluginManifestV1 = {
     }],
   }],
   ui: { slots: [
-    { type: "sidebar", id: "workstead-sidebar", displayName: "MallardDesk", exportName: "SidebarLink", order: 31 },
-    { type: "page", id: "workstead-page", displayName: "MallardDesk", exportName: "MallardDeskPage", routePath: "mallarddesk" },
+    { type: "sidebar", id: "mallarddesk-sidebar", displayName: "MallardDesk", exportName: "SidebarLink", order: 31 },
+    { type: "page", id: "mallarddesk-page", displayName: "MallardDesk", exportName: "MallardDeskPage", routePath: "mallarddesk" },
     // The page's address before the rename, for bookmarks and approvals already under way.
-    { type: "page", id: "workstead-former-page", displayName: "MallardDesk", exportName: "MallardDeskPage", routePath: "workstead" },
-    { type: "taskDetailView", id: "workstead-task", displayName: "MallardDesk ticket", exportName: "TaskTicket", entityTypes: ["issue"] },
+    { type: "page", id: "mallarddesk-former-page", displayName: "MallardDesk", exportName: "MallardDeskPage", routePath: "workstead" },
+    { type: "taskDetailView", id: "mallarddesk-task", displayName: "MallardDesk ticket", exportName: "TaskTicket", entityTypes: ["issue"] },
   ] },
 };
 

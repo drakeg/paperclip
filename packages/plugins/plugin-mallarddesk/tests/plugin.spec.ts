@@ -22,7 +22,7 @@ describe("MallardDesk app", () => {
       : { item: { ...ticket("8"), ...body }, replayed: body?.reference?.external_id === "MAD-1" };
     return new Response(JSON.stringify(reply), { status: 200 });
   });
-  async function start(config: Record<string, unknown> = { worksteadUrl: "http://work.test:8094/", apiToken: secret }) {
+  async function start(config: Record<string, unknown> = { mallarddeskUrl: "http://work.test:8094/", apiToken: secret }) {
     const harness = createTestHarness({ manifest, config });
     harness.seed({ companies: [{ id: companyId, name: "Mad", issuePrefix: "MAD" }] as never });
     vi.spyOn(harness.ctx.secrets, "resolve").mockResolvedValue("ws_test");
@@ -84,24 +84,24 @@ describe("MallardDesk app", () => {
 
   it("keeps installations from before the rename working", async () => {
     // Paperclip stores these with each installation; a new value would orphan its settings, links and agent access.
-    expect([manifest.id, APP_SLUG, manifest.instanceConfigSchema!.required]).toEqual(["madmallard.workstead", "workstead", ["worksteadUrl"]]);
+    expect([manifest.id, APP_SLUG, manifest.instanceConfigSchema!.required]).toEqual(["madmallard.mallarddesk", "mallarddesk", ["mallarddeskUrl"]]);
     expect(manifest.ui!.slots!.filter(({ type }) => type === "page").map((slot) => slot.routePath)).toEqual(["mallarddesk", "workstead"]);
     for (const host of ["madmallard-workstead.vercel.app", "workstead-xi.vercel.app"]) {
       request.mockClear();
-      const { harness } = await start({ worksteadUrl: `https://${host}`, apiToken: secret });
+      const { harness } = await start({ mallarddeskUrl: `https://${host}`, apiToken: secret });
       expect(await harness.getData("overview", { companyId })).toMatchObject({ available: true, openUrl: "https://mallarddesk.vercel.app" });
       expect(request.mock.calls[0]![0]).toMatch(/^https:\/\/mallarddesk\.vercel\.app\/api\/v1\//);
     }
     // Somebody else's site: never redirected to ours.
-    expect(await (await start({ worksteadUrl: "https://workstead.vercel.app", apiToken: secret })).harness.getData("overview", { companyId })).toMatchObject({ openUrl: "https://workstead.vercel.app" });
+    expect(await (await start({ mallarddeskUrl: "https://workstead.vercel.app", apiToken: secret })).harness.getData("overview", { companyId })).toMatchObject({ openUrl: "https://workstead.vercel.app" });
   });
 
   it("tests the connection before saving settings", async () => {
     const { plugin } = await start(), check = plugin.definition.onValidateConfig!;
-    expect(await check({ worksteadUrl: "nope", apiToken: secret })).toMatchObject({ ok: false });
-    fail = 401; expect(await check({ worksteadUrl: "http://work.test", apiToken: secret })).toMatchObject({ ok: true });
-    fail = 302; expect(await check({ worksteadUrl: "http://work.test", apiToken: secret })).toMatchObject({ ok: false, errors: [expect.stringContaining("finished being set up")] });
-    fail = 404; expect(await check({ worksteadUrl: "http://work.test", apiToken: secret })).toMatchObject({ ok: false, errors: [expect.stringContaining("Update MallardDesk")] });
+    expect(await check({ mallarddeskUrl: "nope", apiToken: secret })).toMatchObject({ ok: false });
+    fail = 401; expect(await check({ mallarddeskUrl: "http://work.test", apiToken: secret })).toMatchObject({ ok: true });
+    fail = 302; expect(await check({ mallarddeskUrl: "http://work.test", apiToken: secret })).toMatchObject({ ok: false, errors: [expect.stringContaining("finished being set up")] });
+    fail = 404; expect(await check({ mallarddeskUrl: "http://work.test", apiToken: secret })).toMatchObject({ ok: false, errors: [expect.stringContaining("Update MallardDesk")] });
   });
 
   it("connects with an approval that works once, for the person who asked", async () => {

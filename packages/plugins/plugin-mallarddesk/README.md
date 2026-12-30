@@ -10,7 +10,7 @@ Adds [MallardDesk](https://github.com/drakeg/mallarddesk) projects, tickets and 
 ## Set up
 
 1. Run a MallardDesk with the Connect button (`/connect/`) and create your admin account in it.
-2. Build the app: `pnpm --filter @madmallard/paperclip-plugin-workstead build`.
+2. Build the app: `pnpm --filter @madmallard/paperclip-plugin-mallarddesk build`.
 3. In Paperclip, open Settings, then Plugins, and install **MallardDesk** (or install from this folder's path).
 4. Open **MallardDesk** in the sidebar. The address is filled in as `https://mallarddesk.vercel.app`; change it if you run your own. Press **Connect**. Sign in, pick a workspace, approve, and you're back in Paperclip.
 5. To give agents the tools, add the **MallardDesk** connector and install it for them.
@@ -33,9 +33,12 @@ For a MallardDesk in Docker on the same computer as Paperclip, use `http://host.
 
 ## Renamed from Workstead
 
-This app was called Workstead until version 0.4.0. Update the code, build it and restart Paperclip; connections, linked tasks and agents' access carry on without doing anything.
+This app was called Workstead until version 0.4.0. Version 0.5.0 finishes the change: the folder is `packages/plugins/plugin-mallarddesk`, the plugin id `madmallard.mallarddesk`, the connector `mallarddesk` and the setting `mallarddeskUrl`.
 
-- The folder, the package name, the plugin id (`madmallard.workstead`), the connector (`workstead`) and the `worksteadUrl` setting keep the old name. Paperclip stores them with every installation, so renaming one would disconnect it.
-- The page is now at `/mallarddesk`. The old `/workstead` address still opens it.
-- A connection saved with `madmallard-workstead.vercel.app` or `workstead-xi.vercel.app` uses `mallarddesk.vercel.app` from now on. It is the same site.
-- A connector you already installed keeps the name it was given then. You can rename it in Paperclip.
+To update, get the new code, run `pnpm install`, build the app and restart Paperclip. The server moves the installed app to its new names before it starts any app. The connection, linked tasks, agents' access and tool rules carry on, and nobody has to connect again.
+
+- If the app isn't built yet, the server says so in its log, changes nothing, and tries again at the next start.
+- Take a database backup before updating, as with any update. Going back to 0.4.0 means restoring it.
+- The page is at `/mallarddesk`. The old `/workstead` address still opens it.
+- Activity from before the update keeps the names it was recorded with.
+- A connection saved with `madmallard-workstead.vercel.app` or `workstead-xi.vercel.app` uses `mallarddesk.vercel.app`. It is the same site.

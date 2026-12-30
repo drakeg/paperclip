@@ -28,7 +28,7 @@ describe("Linked tasks and tickets", () => {
     return reply({ item: tickets.get(id!) });
   };
   async function start(status = "in_progress") {
-    const harness = createTestHarness({ manifest, config: { worksteadUrl: "http://work.test", apiToken: { type: "secret_ref", secretId: "22222222-2222-4222-8222-222222222222", version: "latest" } } });
+    const harness = createTestHarness({ manifest, config: { mallarddeskUrl: "http://work.test", apiToken: { type: "secret_ref", secretId: "22222222-2222-4222-8222-222222222222", version: "latest" } } });
     harness.seed({ companies: [{ id: companyId, name: "Mad", issuePrefix: "MAD" }] as never, issues: [{ id: issueId, companyId, identifier: "MAD-1", title: "Fix login", status, priority: "high" }] as never });
     vi.spyOn(harness.ctx.secrets, "resolve").mockResolvedValue("ws_test");
     // The host finds a task by its name as well as its id; the harness only knows ids.

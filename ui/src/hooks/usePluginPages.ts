@@ -5,7 +5,7 @@ import { usePluginSlots } from "@/plugins/slots";
 export interface PluginPageLink { pluginKey: string; to: string; label: string; icon: LucideIcon }
 type Slot = { type: string; pluginKey: string; displayName: string; routePath?: string };
 
-const ICONS: Record<string, LucideIcon> = { "madmallard.hindsight": Brain, "madmallard.workstead": SquareKanban };
+const ICONS: Record<string, LucideIcon> = { "madmallard.hindsight": Brain, "madmallard.mallarddesk": SquareKanban };
 
 /** Apps that ask for a sidebar entry and have a page to open. The router only adds
  * the company to its own routes, so these links carry it themselves. */
