@@ -9,18 +9,35 @@ import { recordId, ticketChange, mallardDesk, webAddress, MallardDeskError, type
 type Params = Record<string, unknown>;
 const text = (value: unknown) => typeof value === "string" ? value.trim() : "";
 const SECRET = /bearer\s+\S{8}|api[_ -]?key\s*[:=]\s*\S{8}|password\s*[:=]\s*\S|-----BEGIN |gh[pousr]_[A-Za-z0-9]{10}|\bsk-[A-Za-z0-9]{10}/i;
+const KEY_MS = 60_000;
 const line = (ticket: Ticket) => `#${ticket.id} [${STATUS_LABEL[ticket.status]}${ticket.priority === "normal" ? "" : `, ${ticket.priority} priority`}] ${ticket.title}`;
 
 export function createPlugin(request: typeof fetch = fetch) {
   const connect = connections(request);
+  /** Paperclip limits how often an app may read a secret, and one agent run makes many calls. So a key is kept in memory for a
+   * minute. It is forgotten as soon as MallardDesk refuses it, so a new connection works at once. */
+  const keys = new Map<string, { reference: string; token: string; until: number }>();
+  async function key(ctx: PluginContext, companyId: string, binding: EnvSecretRefBinding): Promise<string> {
+    const reference = JSON.stringify(binding), kept = keys.get(companyId);
+    if (kept && kept.reference === reference && kept.until > Date.now()) return kept.token;
+    keys.delete(companyId);
+    const token = await ctx.secrets.resolve(binding, { companyId, configPath: "apiToken" });
+    keys.set(companyId, { reference, token, until: Date.now() + KEY_MS });
+    return token;
+  }
   async function open(ctx: PluginContext, companyId: string): Promise<{ service: MallardDesk; secret: string; address: string; openUrl: string | null } | null> {
     // The host refuses this read for any company the caller cannot use.
     if (!companyId || !await ctx.companies.get(companyId)) throw new Error("Open this page from a company");
     const config = await ctx.config.get(companyId);
     const url = webAddress(config.mallarddeskUrl);
     if (!url || !config.apiToken) return null;
-    const token = await ctx.secrets.resolve(config.apiToken as EnvSecretRefBinding, { companyId, configPath: "apiToken" });
-    return { service: mallardDesk(url, token, request), secret: signingSecret(token), address: url, openUrl: webAddress(config.openUrl) ?? url };
+    const token = await key(ctx, companyId, config.apiToken as EnvSecretRefBinding);
+    const watched = (async (input, init) => {
+      const response = await request(input, init);
+      if (response.status === 401) keys.delete(companyId);
+      return response;
+    }) as typeof fetch;
+    return { service: mallardDesk(url, token, watched), secret: signingSecret(token), address: url, openUrl: webAddress(config.openUrl) ?? url };
   }
   async function board(ctx: PluginContext, params: Params) {
     const found = await open(ctx, text(params.companyId));
