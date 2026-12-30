@@ -1,8 +1,9 @@
 import { definePlugin, runWorker, type EnvSecretRefBinding, type PluginContext, type ToolRunContext } from "@paperclipai/plugin-sdk";
 import { connections } from "./connect.js";
 import { links, type Links } from "./links.js";
-import { APP_SLUG } from "./manifest.js";
+import { APP_SLUG, PLUGIN_ID } from "./manifest.js";
 import { STATUS_LABEL, type Doc, type Overview, type Ticket } from "./types.js";
+import { signingSecret, updates } from "./updates.js";
 import { recordId, ticketChange, mallardDesk, webAddress, MallardDeskError, type MallardDesk } from "./mallarddesk.js";
 
 type Params = Record<string, unknown>;
@@ -12,14 +13,14 @@ const line = (ticket: Ticket) => `#${ticket.id} [${STATUS_LABEL[ticket.status]}$
 
 export function createPlugin(request: typeof fetch = fetch) {
   const connect = connections(request);
-  async function open(ctx: PluginContext, companyId: string): Promise<{ service: MallardDesk; address: string; openUrl: string | null } | null> {
+  async function open(ctx: PluginContext, companyId: string): Promise<{ service: MallardDesk; secret: string; address: string; openUrl: string | null } | null> {
     // The host refuses this read for any company the caller cannot use.
     if (!companyId || !await ctx.companies.get(companyId)) throw new Error("Open this page from a company");
     const config = await ctx.config.get(companyId);
     const url = webAddress(config.mallarddeskUrl);
     if (!url || !config.apiToken) return null;
     const token = await ctx.secrets.resolve(config.apiToken as EnvSecretRefBinding, { companyId, configPath: "apiToken" });
-    return { service: mallardDesk(url, token, request), address: url, openUrl: webAddress(config.openUrl) ?? url };
+    return { service: mallardDesk(url, token, request), secret: signingSecret(token), address: url, openUrl: webAddress(config.openUrl) ?? url };
   }
   async function board(ctx: PluginContext, params: Params) {
     const found = await open(ctx, text(params.companyId));
@@ -71,12 +72,37 @@ export function createPlugin(request: typeof fetch = fetch) {
     },
   };
 
+  let told: ReturnType<typeof updates> | null = null;
   return definePlugin({
+    async onWebhook(input) {
+      if (!told) throw new Error("Starting. Try again in a minute");
+      await told.receive(input);
+    },
     async setup(ctx) {
       const linked = links(ctx, async (companyId) => (await open(ctx, companyId))?.service ?? null);
-      ctx.events.on("issue.updated", async (event) => { if (event.entityId) await linked.taskChanged(event.companyId, event.entityId); });
+      /** Paperclip ties what an app may do to one company at a time. A message from outside and a scheduled job come without a
+       * company, and for 15 minutes after any task event Paperclip then refuses most calls. So both only pass the work on as
+       * an event of this app, which does carry the company. */
+      const news = told = updates(ctx, (companyId) => open(ctx, companyId), (companyId, tickets) => ctx.events.emit("tickets-changed", companyId, { tickets }));
+      const companies = new Set<string>();
+      const quietly = (what: string, companyId: string, work: () => Promise<unknown>) => work().catch((error: unknown) => ctx.logger.warn(what, { companyId, reason: error instanceof Error ? error.message : "unknown" }));
+      ctx.events.on(`plugin.${PLUGIN_ID}.tickets-changed`, async ({ companyId, payload }) => {
+        const found = await open(ctx, companyId), tickets = (payload as { tickets?: unknown } | null)?.tickets;
+        if (found && Array.isArray(tickets)) await quietly("A change from MallardDesk will be picked up later", companyId, () => linked.ticketsChanged(companyId, found.service, tickets.map(String)));
+      });
+      ctx.events.on(`plugin.${PLUGIN_ID}.check`, async ({ companyId }) => {
+        const found = await open(ctx, companyId);
+        if (!found) return;
+        await quietly("Couldn't ask MallardDesk for changes", companyId, () => news.arrange(companyId, found));
+        await quietly("Couldn't check linked tickets", companyId, () => linked.check(companyId));
+      });
+      ctx.events.on("issue.updated", async (event) => { companies.add(event.companyId); if (event.entityId) await linked.taskChanged(event.companyId, event.entityId); });
+      // Asked while nothing else runs yet, because later the list may be refused.
+      const list = async () => { for (const { id } of await ctx.companies.list()) companies.add(id); };
+      await list().catch(() => {});
       ctx.jobs.register("check-linked-tickets", async () => {
-        for (const { id } of await ctx.companies.list()) await linked.check(id).catch((error: unknown) => ctx.logger.warn("Couldn't check linked tickets", { companyId: id, reason: error instanceof Error ? error.message : "unknown" }));
+        await list().catch(() => {});
+        for (const id of companies) await quietly("Couldn't check linked tickets", id, () => ctx.events.emit("check", id, {}));
       });
       ctx.data.register("task-ticket", async (params) => {
         const companyId = text(params.companyId);
@@ -85,8 +111,13 @@ export function createPlugin(request: typeof fetch = fetch) {
       });
       ctx.data.register("overview", async (params): Promise<Overview> => {
         const found = await open(ctx, text(params.companyId));
+        companies.add(text(params.companyId));
         if (!found) return { configured: false, available: false, reason: null, needsConnect: true, address: webAddress((await ctx.config.get(text(params.companyId))).mallarddeskUrl), openUrl: null, space: null, projects: [] };
-        try { return { configured: true, available: true, reason: null, needsConnect: false, address: null, openUrl: found.openUrl, ...await found.service.projects() }; }
+        try {
+          const projects = await found.service.projects();
+          const updates = await news.arrange(text(params.companyId), found, true);
+          return { configured: true, available: true, reason: null, needsConnect: false, address: null, openUrl: found.openUrl, ...projects, updates };
+        }
         catch (error) {
           if (!(error instanceof MallardDeskError)) throw error;
           const reason = error.status === 404 ? "This MallardDesk is too old for the app. Update MallardDesk, then try again." : error.message;
@@ -115,9 +146,10 @@ export function createPlugin(request: typeof fetch = fetch) {
         if (actor.type !== "user" || !actor.userId) throw new Error("Only a person can do this here");
         return connect.finish({ state: text(params.state), code: text(params.code), companyId: text(params.companyId), userId: actor.userId });
       });
-      action("disconnect", async (service) => {
+      action("disconnect", async (service, params) => {
         // An already ended connection is as disconnected as it gets.
         await service.disconnect().catch((error: unknown) => { if (!(error instanceof MallardDeskError && error.status === 401)) throw error; });
+        await news.forget(text(params.companyId));
         return { disconnected: true };
       });
       action("create-project", (service, params) => service.createProject(text(params.name)));

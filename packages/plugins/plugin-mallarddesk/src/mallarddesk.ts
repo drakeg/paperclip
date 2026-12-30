@@ -76,6 +76,9 @@ export function mallardDesk(url: string, token: string, request: typeof fetch = 
   }
 
   return {
+    /** MallardDesk tries the address first, and answers with the reason when it can't reach it. */
+    async sendUpdates(address: string, secret: string) { await call("/webhook/", { method: "PUT", body: { url: address, secret } }); },
+    async stopUpdates() { await call("/webhook/", { method: "DELETE" }).catch((error: unknown) => { if (!(error instanceof MallardDeskError && error.status === 404)) throw error; }); },
     async disconnect() { await call("/connect/token/", { method: "DELETE" }); },
     async projects() {
       const { items, first } = await all<Project>("/projects/");

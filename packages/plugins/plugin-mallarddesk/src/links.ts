@@ -102,7 +102,15 @@ export function links(ctx: PluginContext, connect: (companyId: string) => Promis
         await attempt(companyId, issue.id, () => settle(companyId, service, issue, ticket));
       }
     }),
-    /** Catch changes made in MallardDesk itself, which has no way to call this Paperclip. Idle without open links. */
+    /** MallardDesk says these tickets changed: read each again and settle it. One that can't be settled now is left for the next check. */
+    ticketsChanged: (companyId: string, service: MallardDesk, ticketIds: string[]) => inTurn(companyId, async () => {
+      for (const id of ticketIds) {
+        const ticket = await service.ticket(recordId(id, "Ticket")).catch((error: unknown) => { if (error instanceof MallardDeskError && error.status === 404) return null; throw error; });
+        const name = ticket && linkedTask(ticket), issue = name ? await ctx.issues.get(name, companyId) : null;
+        if (ticket && issue) await attempt(companyId, issue.id, () => settle(companyId, service, issue, ticket));
+      }
+    }),
+    /** Catch changes that MallardDesk couldn't report, or can't because this Paperclip has no public address. Idle without open links. */
     check: (companyId: string) => inTurn(companyId, async () => {
       const start = await progress(companyId);
       if (start.open.length === 0 && start.retry.length === 0) return;

@@ -10,4 +10,6 @@ export interface Ticket {
   references: { provider: string; external_id: string; url: string }[];
 }
 export interface Doc { id: string; project_id: string; title: string; body: string; version: number; updated_at: string }
-export interface Overview { configured: boolean; available: boolean; reason: string | null; address: string | null; needsConnect: boolean; openUrl: string | null; space: string | null; projects: Project[] }
+export interface Overview { configured: boolean; available: boolean; reason: string | null; address: string | null; needsConnect: boolean; openUrl: string | null; space: string | null; projects: Project[]; updates?: Updates }
+/** Whether MallardDesk tells this Paperclip of changes at once, and why not. */
+export interface Updates { on: boolean; problem: string | null }

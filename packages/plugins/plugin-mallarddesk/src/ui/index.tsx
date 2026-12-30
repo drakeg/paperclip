@@ -116,6 +116,7 @@ export function MallardDeskPage({ context }: PluginPageProps) {
     <header className="mma-row mma-between"><div><h1>MallardDesk</h1><p className="mma-muted">Projects, tickets and documentation{overview.data?.space ? ` for ${overview.data.space}` : ""}.</p></div>
       <div className="mma-row">{overview.data?.available && <DisconnectButton companyId={companyId} onDone={overview.refresh} />}
         {overview.data?.openUrl && <a className="mma-btn mma-sm" href={overview.data.openUrl} target="_blank" rel="noopener noreferrer">Open MallardDesk</a>}</div></header>
+    {overview.data?.updates?.problem && <p role="status" className="mma-small mma-muted">MallardDesk can't tell this Paperclip of changes at once. {overview.data.updates.problem} Paperclip still looks every 15 minutes.</p>}
     {connecting.busy ? <p role="status" className="mma-muted">Finishing the connection…</p>
       : overview.loading && !overview.data ? <p className="mma-muted">Loading…</p>
       : overview.error ? <p role="alert">Couldn't open MallardDesk. {problem(overview.error)} <button type="button" className="mma-link" onClick={overview.refresh}>Try again</button></p>
