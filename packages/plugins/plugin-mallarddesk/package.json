@@ -1,6 +1,6 @@
 {
-  "name": "@madmallard/paperclip-plugin-workstead",
-  "version": "0.4.0",
+  "name": "@madmallard/paperclip-plugin-mallarddesk",
+  "version": "0.5.0",
   "type": "module",
   "private": true,
   "description": "Projects, tickets and documentation in your own MallardDesk, for people and agents.",
@@ -8,7 +8,7 @@
   "repository": {
     "type": "git",
     "url": "https://github.com/drakeg/paperclip",
-    "directory": "packages/plugins/plugin-workstead"
+    "directory": "packages/plugins/plugin-mallarddesk"
   },
   "files": [
     "dist",

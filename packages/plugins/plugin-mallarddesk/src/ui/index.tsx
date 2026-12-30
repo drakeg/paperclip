@@ -103,7 +103,7 @@ export function MallardDeskPage({ context }: PluginPageProps) {
   const overview = usePluginData<Overview>("overview", { companyId });
   const connecting = useConnectReturn(companyId, overview.refresh);
   const createProject = usePluginAction("create-project"), change = useChange();
-  const key = `workstead-project:${companyId}`;
+  const key = `mallarddesk-project:${companyId}`;
   const [chosen, setChosen] = useState<string | null>(() => { try { return localStorage.getItem(key); } catch { return null; } });
   const [tab, setTab] = useState<"tickets" | "docs">("tickets"), [name, setName] = useState<string | null>(null);
   useEffect(() => { try { if (chosen) localStorage.setItem(key, chosen); } catch { /* Only a convenience. */ } }, [key, chosen]);

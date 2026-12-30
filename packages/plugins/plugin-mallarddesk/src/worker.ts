@@ -16,7 +16,7 @@ export function createPlugin(request: typeof fetch = fetch) {
     // The host refuses this read for any company the caller cannot use.
     if (!companyId || !await ctx.companies.get(companyId)) throw new Error("Open this page from a company");
     const config = await ctx.config.get(companyId);
-    const url = webAddress(config.worksteadUrl);
+    const url = webAddress(config.mallarddeskUrl);
     if (!url || !config.apiToken) return null;
     const token = await ctx.secrets.resolve(config.apiToken as EnvSecretRefBinding, { companyId, configPath: "apiToken" });
     return { service: mallardDesk(url, token, request), address: url, openUrl: webAddress(config.openUrl) ?? url };
@@ -85,7 +85,7 @@ export function createPlugin(request: typeof fetch = fetch) {
       });
       ctx.data.register("overview", async (params): Promise<Overview> => {
         const found = await open(ctx, text(params.companyId));
-        if (!found) return { configured: false, available: false, reason: null, needsConnect: true, address: webAddress((await ctx.config.get(text(params.companyId))).worksteadUrl), openUrl: null, space: null, projects: [] };
+        if (!found) return { configured: false, available: false, reason: null, needsConnect: true, address: webAddress((await ctx.config.get(text(params.companyId))).mallarddeskUrl), openUrl: null, space: null, projects: [] };
         try { return { configured: true, available: true, reason: null, needsConnect: false, address: null, openUrl: found.openUrl, ...await found.service.projects() }; }
         catch (error) {
           if (!(error instanceof MallardDeskError)) throw error;
@@ -148,7 +148,7 @@ export function createPlugin(request: typeof fetch = fetch) {
     async onHealth() { return { status: "ok" }; },
     async onConfigChanged() { /* Settings are read on every call. */ },
     async onValidateConfig(config) {
-      const url = webAddress(config.worksteadUrl);
+      const url = webAddress(config.mallarddeskUrl);
       if (!url) return { ok: false, errors: ["Enter the MallardDesk address, starting with http:// or https://."] };
       if (text(config.openUrl) && !webAddress(config.openUrl)) return { ok: false, errors: ["The browser address must start with http:// or https://."] };
       try {
