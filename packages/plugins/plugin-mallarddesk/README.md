@@ -26,10 +26,20 @@ For a MallardDesk in Docker on the same computer as Paperclip, use `http://host.
 - When you link a ticket, it takes the task's status. After that, closing or reopening either one does the same to the other. A reopened ticket puts its task back to To do.
 - A task's progress shows on its ticket. Moving an open ticket between columns doesn't change the task, so it never starts an agent.
 - Agents can't close a linked ticket while its task is open, because that would skip the task's review. They finish the task instead.
-- A change made in Paperclip reaches MallardDesk right away. One made on the MallardDesk site takes up to 15 minutes, or until you open the task or its board in Paperclip. Paperclip checks only while a linked ticket is open; reopening the last closed one shows up when you open it in Paperclip.
+- A change made in Paperclip reaches MallardDesk right away. One made on the MallardDesk site also arrives at once when Paperclip has a public address (see below). Otherwise it takes up to 15 minutes, or until you open the task or its board in Paperclip. Paperclip checks only while a linked ticket is open; reopening the last closed one then shows up when you open it in Paperclip.
 - Changes made from an outdated copy are refused, not saved over.
 - Apart from the status of linked tickets, nothing is copied between the two by itself. Agents and people choose what goes into MallardDesk.
 - Paperclip's server makes the calls to MallardDesk. The browser only passes the new connection to Paperclip's secret store.
+
+## Hear of changes at once
+
+MallardDesk can send Paperclip a signed message the moment a linked ticket changes. A hosted MallardDesk can only do that if the internet can reach your Paperclip, so this is off until you give an address.
+
+1. Give Paperclip an `https://` address that works from outside, for example with a tunnel. A `localhost` address can't work with a hosted MallardDesk. Paperclip itself must stay behind its sign-in; only `/api/plugins/madmallard.mallarddesk/webhooks/changes` has to be reachable.
+2. In Paperclip, open Settings, Plugins, MallardDesk, and enter it as **Paperclip's public address**.
+3. Open the MallardDesk page. MallardDesk tries the address straight away, and the page says so if it can't be reached.
+
+There is nothing else to copy. Messages are signed with a key that both sides work out from the connection, and unsigned or old ones are refused. A message only names the ticket; Paperclip then reads it over the normal connection. If messages stop arriving, the 15-minute check still catches up. If both run on your own computer, turn on "Let connected apps be on this server's own network" in MallardDesk's Settings and use an address such as `http://host.docker.internal:3100`.
 
 ## Renamed from Workstead
 

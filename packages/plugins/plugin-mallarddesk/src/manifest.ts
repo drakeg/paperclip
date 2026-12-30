@@ -6,6 +6,7 @@ import { PRIORITIES, STATUSES } from "./types.js";
  * Changing a name again needs an entry there, or everyone is disconnected. */
 export const PLUGIN_ID = "madmallard.mallarddesk";
 export const APP_SLUG = "mallarddesk";
+export const WEBHOOK_KEY = "changes";
 
 const text = (description: string) => ({ type: "string", description });
 const object = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, required, additionalProperties: false });
@@ -17,14 +18,15 @@ const priority = { type: "string", enum: [...PRIORITIES] };
 const manifest: PaperclipPluginManifestV1 = {
   id: PLUGIN_ID,
   apiVersion: 1,
-  version: "0.5.0",
+  version: "0.6.0",
   displayName: "MallardDesk",
   description: "Projects, tickets and documentation in your own MallardDesk, for people and agents.",
   author: "Mad Mallard Solutions",
   categories: ["connector", "ui"],
-  capabilities: ["companies.read", "issues.read", "issues.update", "events.subscribe", "jobs.schedule", "plugin.state.read", "plugin.state.write", "secrets.read-ref", "connectors.provide", "instance.settings.register", "ui.sidebar.register", "ui.page.register", "ui.detailTab.register"],
+  capabilities: ["companies.read", "issues.read", "issues.update", "events.subscribe", "events.emit", "jobs.schedule", "webhooks.receive", "plugin.state.read", "plugin.state.write", "secrets.read-ref", "connectors.provide", "instance.settings.register", "ui.sidebar.register", "ui.page.register", "ui.detailTab.register"],
   entrypoints: { worker: "./dist/worker.js", ui: "./dist/ui" },
   jobs: [{ jobKey: "check-linked-tickets", displayName: "Check linked tickets", description: "Picks up linked tickets closed or reopened in MallardDesk itself. Does nothing while no linked ticket is open.", schedule: "*/15 * * * *" }],
+  webhooks: [{ endpointKey: WEBHOOK_KEY, displayName: "Changes in MallardDesk", description: "Signed messages from the connected MallardDesk, so a linked task follows its ticket at once." }],
   instanceConfigSchema: {
     type: "object",
     required: ["mallarddeskUrl"],
@@ -32,6 +34,7 @@ const manifest: PaperclipPluginManifestV1 = {
       mallarddeskUrl: { type: "string", title: "MallardDesk address", description: "Your hosted MallardDesk, for example https://mallarddesk.vercel.app." },
       apiToken: { type: "string", format: "secret-ref", title: "Connection", description: "Filled in for you when you press Connect on the MallardDesk page." },
       openUrl: { type: "string", title: "Address for your browser (optional)", description: "Only if your browser reaches MallardDesk at a different address than Paperclip does." },
+      publicUrl: { type: "string", title: "Paperclip's public address (optional)", description: "The https:// address where the internet reaches this Paperclip. With it, MallardDesk tells Paperclip of changes at once. Without it, Paperclip looks every 15 minutes." },
     },
   },
   apps: [{
