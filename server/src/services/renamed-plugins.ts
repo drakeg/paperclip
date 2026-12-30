@@ -44,7 +44,7 @@ function renamedPackagePath(packagePath: string | null, { from, to }: PluginRena
   } catch { return null; }
 }
 
-const replaced = (column: SQL | unknown, from: string, to: string) => sql`replace(${column}::text, ${from}, ${to})`;
+const replaced = (column: unknown, from: string, to: string) => sql`replace(${column}::text, ${from}, ${to})`;
 const replacedJson = (column: unknown, from: string, to: string) => sql`replace(${column}::text, ${from}, ${to})::jsonb`;
 
 async function renamePlugin(db: Db, rename: PluginRename): Promise<boolean> {
