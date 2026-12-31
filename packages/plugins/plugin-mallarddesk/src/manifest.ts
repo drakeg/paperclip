@@ -18,7 +18,7 @@ const priority = { type: "string", enum: [...PRIORITIES] };
 const manifest: PaperclipPluginManifestV1 = {
   id: PLUGIN_ID,
   apiVersion: 1,
-  version: "0.6.0",
+  version: "0.6.1",
   displayName: "MallardDesk",
   description: "Projects, tickets and documentation in your own MallardDesk, for people and agents.",
   author: "Mad Mallard Solutions",

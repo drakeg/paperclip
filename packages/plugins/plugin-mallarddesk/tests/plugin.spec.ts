@@ -54,6 +54,20 @@ describe("MallardDesk app", () => {
     expect(content).toBe("#5 [To do] Ticket 5\n#7 [In progress] Ticket 7");
   });
 
+  it("reads the stored key once for many calls, and again after it is refused or a minute has passed", async () => {
+    const { harness, tool } = await start(), resolve = vi.mocked(harness.ctx.secrets.resolve);
+    resolve.mockClear();
+    for (let n = 0; n < 40; n += 1) await tool("read_ticket", { ticket_id: "8" });
+    expect(resolve.mock.calls.length).toBeLessThanOrEqual(1);
+    fail = 401; await tool("read_ticket", { ticket_id: "8" }); fail = null;
+    resolve.mockClear(); resolve.mockResolvedValue("ws_new");
+    await tool("read_ticket", { ticket_id: "8" });
+    expect(resolve).toHaveBeenCalledTimes(1);
+    expect(calls.at(-1)!.headers.get("authorization")).toBe("Bearer ws_new");
+    vi.useFakeTimers({ now: Date.now() + 61_000, toFake: ["Date"] });
+    try { await tool("read_ticket", { ticket_id: "8" }); expect(resolve).toHaveBeenCalledTimes(2); } finally { vi.useRealTimers(); }
+  });
+
   it("opens a ticket and closes it", async () => {
     const { tool } = await start();
     expect((await tool("open_ticket", { project_id: "1", title: "Fix login" })).content).toContain("Opened");
