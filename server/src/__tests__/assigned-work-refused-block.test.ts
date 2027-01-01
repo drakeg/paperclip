@@ -183,4 +183,57 @@ describePostgres("assigned-work sweep refused continuations and block reverts", 
     expect(await sweep.checkIssue({ companyId: f.companyId, issueId })).toMatchObject({ outcome: "deferred_cap" });
     expect(enqueueWakeup).not.toHaveBeenCalled();
   }, 60_000);
+
+  describe("daily limits", () => {
+    // Noon UTC keeps the seeded runs and the clock steps inside one UTC day.
+    const noon = new Date(`${new Date().toISOString().slice(0, 10)}T12:00:00.000Z`);
+    const nextUtcDay = new Date(Date.UTC(noon.getUTCFullYear(), noon.getUTCMonth(), noon.getUTCDate() + 1));
+    const ago = (ms: number) => new Date(noon.getTime() - ms);
+
+    async function seedStopped(status: "todo" | "in_progress", errorCode: string, heartbeat: Record<string, unknown>) {
+      const f = await seedCompany();
+      await db.update(agents).set({ runtimeConfig: { heartbeat } }).where(eq(agents.id, f.agentId));
+      const issueId = await f.issue({ status, updatedAt: ago(2 * HOUR), createdAt: ago(5 * HOUR) });
+      await f.run(issueId, { status: "succeeded", errorCode: null, livenessState: "advanced",
+        startedAt: ago(4 * HOUR), finishedAt: ago(3 * HOUR), createdAt: ago(4 * HOUR) });
+      await f.run(issueId, { status: "cancelled", errorCode, livenessState: null,
+        startedAt: null, finishedAt: ago(HOUR), createdAt: ago(HOUR) });
+      return { ...f, issueId };
+    }
+
+    it.each([
+      ["todo", "heartbeat.daily_run_limit", { maxDailyRuns: 1 }],
+      ["in_progress", "heartbeat.daily_run_limit", { maxDailyRuns: 1 }],
+      ["in_progress", "heartbeat.issue_daily_run_limit", { maxDailyRunsPerIssue: 1 }],
+    ] as const)("holds a %s task at %s until the next UTC day, then continues it once", async (status, code, heartbeat) => {
+      const f = await seedStopped(status, code, heartbeat);
+      let clock = noon;
+      const enqueueWakeup = vi.fn(async () => ({ id: randomUUID() }));
+      const sweep = assignedWorkSweep(db, { enqueueWakeup, now: () => clock });
+      for (let step = 0; step < 4; step++) {
+        clock = new Date(noon.getTime() + step * 16 * 60_000);
+        expect(await sweep.checkIssue({ companyId: f.companyId, issueId: f.issueId }))
+          .toMatchObject({ outcome: "waiting_daily_limit", retryAt: nextUtcDay });
+      }
+      expect(enqueueWakeup).not.toHaveBeenCalled();
+      expect(await db.select().from(activityLog).where(eq(activityLog.entityId, f.issueId))).toHaveLength(0);
+
+      clock = new Date(nextUtcDay.getTime() + 1_000);
+      expect(await sweep.checkIssue({ companyId: f.companyId, issueId: f.issueId })).toMatchObject({ outcome: "repaired" });
+      expect(enqueueWakeup).toHaveBeenCalledTimes(1);
+    }, 60_000);
+
+    it("continues the task the same day when the limit is raised", async () => {
+      const f = await seedStopped("in_progress", "heartbeat.daily_run_limit", { maxDailyRuns: 1 });
+      const enqueueWakeup = vi.fn(async () => ({ id: randomUUID() }));
+      const sweep = assignedWorkSweep(db, { enqueueWakeup, now: () => noon });
+      const onDeferredDeadline = vi.fn();
+      await sweep.checkIssue({ companyId: f.companyId, issueId: f.issueId, onDeferredDeadline });
+      // `unchanged` lets the periodic pass look again before the deadline.
+      expect(onDeferredDeadline).toHaveBeenCalledWith(nextUtcDay.getTime(), { unchanged: true });
+      await db.update(agents).set({ runtimeConfig: { heartbeat: { maxDailyRuns: 5 } } }).where(eq(agents.id, f.agentId));
+      expect(await sweep.checkIssue({ companyId: f.companyId, issueId: f.issueId })).toMatchObject({ outcome: "repaired" });
+      expect(enqueueWakeup).toHaveBeenCalledTimes(1);
+    }, 60_000);
+  });
 });

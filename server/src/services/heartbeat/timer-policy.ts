@@ -7,6 +7,10 @@ import { nonIdleSlackIssueCondition } from "../slack-conversation-state.js";
 
 /** Stranded-work recovery hands a task refused for this reason to the board instead of retrying it. */
 export const ISSUE_DAILY_RUN_LIMIT = "heartbeat.issue_daily_run_limit";
+/** An agent's own daily limits. They lift by themselves at the next UTC day, so a run refused for one is not a failure. */
+export const AGENT_DAILY_LIMITS: ReadonlySet<string> = new Set([
+  "heartbeat.daily_run_limit", "heartbeat.daily_cost_limit", "heartbeat.daily_token_limit",
+]);
 
 const HEARTBEAT_MAX_CONCURRENT_RUNS_DEFAULT = AGENT_DEFAULT_MAX_CONCURRENT_RUNS;
 const HEARTBEAT_MAX_CONCURRENT_RUNS_MIN = 1;
@@ -205,6 +209,12 @@ export function createHeartbeatTimerPolicy(db: Pick<Db, "select">) {
     return observed >= policy.maxDailyRunsPerIssue
       ? { reason: ISSUE_DAILY_RUN_LIMIT, observed, limit: policy.maxDailyRunsPerIssue } : null;
   }
+  /** Why automatic work on this task must wait today, and when to look again. */
+  async function getAutomaticWorkDailyHold(agent: TimerAgent, issueId: string, now = new Date()): Promise<{ reason: string; retryAt: Date } | null> {
+    const policy = parseHeartbeatPolicy(agent);
+    const cap = await getHeartbeatDailyCapBlock(agent, policy, { now }) ?? await getIssueDailyRunCapBlock(agent, policy, issueId, { now });
+    return cap ? { reason: cap.reason, retryAt: currentUtcDayWindow(now).end } : null;
+  }
   async function hasActionableTimerWork(agent: TimerAgent) {
     const rows = await db.select({ id: issues.id }).from(issues)
       .where(actionableConditions(and(eq(issues.companyId, agent.companyId), eq(issues.assigneeAgentId, agent.id))!)).limit(1);
@@ -291,6 +301,6 @@ export function createHeartbeatTimerPolicy(db: Pick<Db, "select">) {
   async function nextTimerHeartbeatAt(agent: TimerAgent, now = new Date()): Promise<number | null> {
     return (await readTimerHeartbeatSchedule(agent, now)).deadline;
   }
-  return { parseHeartbeatPolicy, getHeartbeatDailyCapBlock, getIssueDailyRunCapBlock, hasActionableTimerWork, nextTimerHeartbeatAt,
+  return { parseHeartbeatPolicy, getHeartbeatDailyCapBlock, getIssueDailyRunCapBlock, getAutomaticWorkDailyHold, hasActionableTimerWork, nextTimerHeartbeatAt,
     readTimerHeartbeatSchedule, readTimerHeartbeatSchedules };
 }
