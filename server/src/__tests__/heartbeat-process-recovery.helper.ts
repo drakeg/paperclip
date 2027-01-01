@@ -8523,6 +8523,34 @@ describeEmbeddedPostgres(`heartbeat orphaned process recovery (part ${part}/4)`,
     expect(sourceIssue?.status).toBe("in_progress");
   });
 
+  it.each([
+    ["todo", "assignment_recovery"],
+    ["in_progress", "issue_continuation_needed"],
+  ] as const)("waits out an agent's daily run limit on a %s task, then requeues it instead of escalating", async (status, retryReason) => {
+    const { companyId, agentId, issueId } = await seedStrandedIssueFixture({
+      status, retryReason, runStatus: "cancelled", runErrorCode: "heartbeat.daily_run_limit",
+      runError: "Cancelled because the agent reached a per-day heartbeat budget cap before adapter invocation",
+    });
+    await db.update(agents).set({ runtimeConfig: { heartbeat: { maxDailyRuns: 1 } } }).where(eq(agents.id, agentId));
+    const todaysRunId = randomUUID();
+    await db.insert(heartbeatRuns).values({ id: todaysRunId, companyId, agentId, invocationSource: "on_demand",
+      status: "succeeded", contextSnapshot: {}, startedAt: new Date(), finishedAt: new Date() });
+
+    const heartbeat = heartbeatService(db);
+    const onDeferredDeadline = vi.fn();
+    const held = await heartbeat.reconcileStrandedAssignedIssues({ onDeferredDeadline });
+    expect(held).toMatchObject({ continuationRequeued: 0, dispatchRequeued: 0, escalated: 0 });
+    expect(onDeferredDeadline).toHaveBeenCalledWith(new Date().setUTCHours(24, 0, 0, 0));
+
+    // The next day: today's run no longer counts against the limit.
+    await db.delete(heartbeatRuns).where(eq(heartbeatRuns.id, todaysRunId));
+    const resumed = await heartbeat.reconcileStrandedAssignedIssues();
+    expect(resumed.escalated).toBe(0);
+    expect(resumed.continuationRequeued + resumed.dispatchRequeued).toBe(1);
+    const [issue] = await db.select({ status: issues.status }).from(issues).where(eq(issues.id, issueId));
+    expect(issue?.status).not.toBe("blocked");
+  });
+
   it("escalates an assigned todo issue whose lost dispatch has spent its transient retry budget", async () => {
     const { agentId, runId, issueId } = await seedStrandedIssueFixture({
       status: "todo",

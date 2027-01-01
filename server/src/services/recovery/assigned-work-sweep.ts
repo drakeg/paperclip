@@ -40,6 +40,7 @@ import { aliasedRun, queuedRunStalledSql } from "./stalled-queued-run-sql.js";
 import { attributeBlock, BLOCK_ATTRIBUTION_WINDOW_MS, blockedStatusDetailsSql } from "../interruption-block-release.js";
 import { ASSIGNED_WORK_CONTINUED_ACTION, PAUSED_FOR_AUTOMATIC_WORK, taskAutomaticAttempts } from "./task-automatic-attempts.js";
 import { automaticRunCreationHeldUntil, readAutomaticWorkStatus, reserveAutomaticRunCreation } from "./automatic-run-brake.js";
+import { createHeartbeatTimerPolicy } from "../heartbeat/timer-policy.js";
 import { isReattachPhaseActive, reattachPhaseRecheckAt } from "../heartbeat/run-admission.js";
 import { wakeBecameFreshContinuation } from "./wake-became-fresh-continuation.js";
 import { continueSweepTaskFromSavedWork } from "./sweep-saved-work-continuation.js";
@@ -127,7 +128,8 @@ export type AssignedWorkCheck = {
   verdict: AssignedWorkVerdict;
   outcome: "ok" | "settling" | "repaired" | "settled_lost_run" | "deferred_rate_limit" | "deferred_cap" | "deferred_reattach_phase" | "stale_reported" | "left_to_hold_owner" | "left_to_native_recovery" | "changed" | "enqueue_refused"
     | "waiting_on_recovery" | "started_saved_work_recovery" | "saved_work_recovery_busy"
-    | "replaced_stalled_run" | "left_person_work" | "left_stalled_replacement" | "waiting_unchanged";
+    | "replaced_stalled_run" | "left_person_work" | "left_stalled_replacement" | "waiting_unchanged"
+    | "waiting_daily_limit";
   retryAt: Date | null;
 };
 
@@ -162,7 +164,8 @@ function createPassLog() {
       }
       if (check.outcome === "repaired" || check.outcome === "settled_lost_run" || check.outcome === "started_saved_work_recovery"
         || check.outcome === "replaced_stalled_run") pass.repaired += 1;
-      if (check.outcome === "deferred_rate_limit" || check.outcome === "deferred_cap") pass.deferred += 1;
+      if (check.outcome === "deferred_rate_limit" || check.outcome === "deferred_cap"
+        || check.outcome === "waiting_daily_limit") pass.deferred += 1;
       if (check.outcome === "stale_reported") pass.stale += 1;
       if (!timer) { timer = setTimeout(flush, 5_000); timer.unref?.(); }
     },
@@ -660,7 +663,8 @@ export function assignedWorkSweep(db: Db, deps: AssignedWorkDeps) {
     const verdict = evaluateAssignedWork(facts, at);
     const check = await act(issue, facts, verdict, at);
     if (check.retryAt) scope.onDeferredDeadline?.(check.retryAt.getTime(), {
-      unchanged: check.outcome === "waiting_unchanged" || check.outcome === "enqueue_refused",
+      unchanged: check.outcome === "waiting_unchanged" || check.outcome === "enqueue_refused"
+        || check.outcome === "waiting_daily_limit",
     });
     passLog.record(check);
     return check;
@@ -719,6 +723,10 @@ export function assignedWorkSweep(db: Db, deps: AssignedWorkDeps) {
           retryAt: new Date(at.getTime() + CONTINUATION_CAP_WINDOW_MS) };
       }
     }
+    // Dispatch refuses every automatic run until the limit resets, so an
+    // attempt before then only adds a cancelled run. No claim is recorded.
+    const dailyHold = await dailyLimitHold(issue, at);
+    if (dailyHold) return { verdict, outcome: "waiting_daily_limit", retryAt: dailyHold.retryAt };
     const key = stateKey(facts, verdict);
     const refusals = await refusalsInState(issue, key, at);
     if (refusals.count && refusals.lastAt !== null) {
@@ -789,6 +797,12 @@ export function assignedWorkSweep(db: Db, deps: AssignedWorkDeps) {
     const retryAt = run || continued ? claimed.nextCheckAt
       : new Date(Math.max(claimed.nextCheckAt.getTime(), nextRefusalRetryAt));
     return { verdict: claimed.verdict, outcome: run || continued ? "repaired" : "enqueue_refused", retryAt };
+  }
+
+  async function dailyLimitHold(issue: IssueRow, at: Date) {
+    const [agent] = await db.select().from(agents)
+      .where(and(eq(agents.companyId, issue.companyId), eq(agents.id, issue.assigneeAgentId!))).limit(1);
+    return agent ? createHeartbeatTimerPolicy(db).getAutomaticWorkDailyHold(agent, issue.id, at) : null;
   }
 
   function stateKey(facts: AssignedWorkFacts, verdict: Extract<AssignedWorkVerdict, { kind: "violation" }>) {

@@ -231,7 +231,7 @@ import {
   dispositionRepairDelayMs,
   DISPOSITION_REPAIR_MAX_ATTEMPTS,
 } from "./disposition-repair.js";
-import { ISSUE_DAILY_RUN_LIMIT } from "../heartbeat/timer-policy.js";
+import { AGENT_DAILY_LIMITS, createHeartbeatTimerPolicy, ISSUE_DAILY_RUN_LIMIT } from "../heartbeat/timer-policy.js";
 import {
   createActiveRunWatchdog,
   WatchdogDecisionApplicationError,
@@ -606,6 +606,9 @@ function didAutomaticRecoveryFail(
     | typeof EXECUTION_REVIEW_PARTICIPANT_RECOVERY_REASON,
 ) {
   if (!latestRun) return false;
+  // The agent's daily limit refused this run before it started. The limit
+  // resets by itself, so it does not use up the task's recovery attempt.
+  if (latestRun.errorCode && AGENT_DAILY_LIMITS.has(latestRun.errorCode)) return false;
 
   const latestContext = parseObject(latestRun.contextSnapshot);
   const latestRetryReason = readNonEmptyString(latestContext.retryReason);
@@ -5937,6 +5940,17 @@ export function recoveryService(
           result.skipped += 1;
         }
         continue;
+      }
+
+      if (issue.status !== "in_review" && latestRun?.errorCode && AGENT_DAILY_LIMITS.has(latestRun.errorCode)) {
+        const limitedAgent = await getAgent(agentId);
+        const hold = limitedAgent && await createHeartbeatTimerPolicy(db)
+          .getAutomaticWorkDailyHold(limitedAgent, issue.id, recoveryNow);
+        if (hold) {
+          opts?.onDeferredDeadline?.(hold.retryAt.getTime());
+          result.skipped += 1;
+          continue;
+        }
       }
 
       if (issue.status === "todo") {
